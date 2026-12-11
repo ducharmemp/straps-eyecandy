@@ -2,6 +2,10 @@
 
 straps-eyecandy makes [straps.nvim](https://github.com/ducharmemp/straps) usable by someone who does not know vim. The screen shows what each key does, and the mouse works.
 
+![The home screen, with a menu to start a chat, take the tour, sign in or quit](doc/images/home.png)
+
+![A chat in which Cinch reads two files, edits one and runs the test](doc/images/transcript.png)
+
 - **Home screen:** opens when Neovim starts without a file. Start a chat, return to one, or take the tour.
 - **Statusline buttons:** show whether you are typing, waiting or needed, with buttons for what you can do next. During a run, they also show what Cinch is doing and for how long.
 - **Menu:** press F2 or click `[Menu F2]`. Actions list their vim key or command.
