@@ -58,7 +58,7 @@ local function build(buf, entry, available)
     end
   end
   entry.tugging = effect ~= nil and effect.name == "tug"
-  entry.smooth = entry.tugging and not effect.napping
+  entry.smooth = entry.tugging and not effect.napping or effect ~= nil and effect.smooth == true
   if entry.tugging then return effects.tug(effect, width) end
   local role = entry.role
   local function shade(offset, count)
@@ -144,13 +144,14 @@ function M.frame(buf, every)
   end
 end
 
-local function tug_frames()
+local function smooth_frames()
   local more = false
   for buf, record in pairs(records) do
     if effects.on_screen(buf) then
       local available = room(buf)
       for id, entry in pairs(record) do
-        local mark = entry.draft and api.nvim_buf_get_extmark_by_id(buf, ns, id, { details = true })
+        local moving = entry.draft or entry.exchange and entry.exchange.last
+        local mark = moving and api.nvim_buf_get_extmark_by_id(buf, ns, id, { details = true })
         if mark and mark[3] and vim.deep_equal(mark[3].virt_text, entry.chunks) then
           write(buf, id, mark, entry, available)
           more = more or entry.smooth
@@ -225,7 +226,7 @@ local function watch()
     wake_if_moving()
   end)
   on("User", "StrapsStatusChanged", function() M.frames() end)
-  ticker.smooth.subscribe("headers", tug_frames)
+  ticker.smooth.subscribe("headers", smooth_frames)
   watch_answers()
   ticker.subscribe("headers", function()
     local moving = effects.moving()

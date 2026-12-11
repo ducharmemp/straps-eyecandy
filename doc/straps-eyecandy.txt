@@ -25,7 +25,9 @@ picked at random and kept until the list of possible effects changes. A chat
 with less than 52 columns for text gets plain headers.
 
     ratchet       one notch per finished tool call since your message; the
-                  buckle stays open during a run
+                  buckle stays open during a run whatever the effect
+    slack, taut   Cinch is thinking: the strap wobbles, then twangs tight at
+                  the first word or tool call
     strain        a tool call has run for five seconds or more
     stitches      a call failed or was denied; sewn up once the same tool
                   succeeds
@@ -60,7 +62,7 @@ In a chat:
 Keys you or straps mapped before the chat opened are kept. <F2> also opens the
 menu outside a chat. With `keys` on, typing never edits old messages unless you
 choose "Edit an old message" in the menu. Normal-mode edits and pastes still
-can, and so can insert-mode keys you mapped yourself.
+can.
 
 Custom statusline: >vim
     %{%v:lua.require'straps_eyecandy'.statusline()%}

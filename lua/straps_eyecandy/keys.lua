@@ -6,7 +6,12 @@ local mapped = {}
 local groups = {}
 local moving = {}
 local positions = {}
-local paste
+local paste, listening
+local travel = {}
+for _, lhs in ipairs({ "<Up>", "<Down>", "<Left>", "<Right>", "<PageUp>", "<PageDown>", "<Home>", "<End>", "<S-Up>", "<S-Down>",
+  "<C-Home>", "<C-End>", "<Esc>", "<C-c>", "<F2>", "<C-s>", "<ScrollWheelUp>", "<ScrollWheelDown>", "<LeftMouse>", "<LeftRelease>" }) do
+  travel[api.nvim_replace_termcodes(lhs, true, true, true)] = true
+end
 local MENU = "straps: open the menu"
 
 function M.installed(buf, mode, lhs)
@@ -129,6 +134,18 @@ local function guard(buf)
   end })
 end
 
+local function guard_mapped_keys()
+  if listening then return end
+  listening = vim.on_key(function(_, typed)
+    local buf = api.nvim_get_current_buf()
+    if not groups[buf] or not typed or typed == "" or travel[typed] then return end
+    if api.nvim_get_mode().mode ~= "i" or not M.in_history(buf) then return end
+    local lhs = vim.fn.keytrans(typed)
+    if M.installed(buf, "i", lhs) or vim.fn.maparg(lhs, "i") == "" and vim.tbl_isempty(vim.fn.maparg(lhs, "i", false, true)) then return end
+    M.return_to_message(buf)
+  end)
+end
+
 local function guard_paste()
   if paste then return end
   paste = vim.paste
@@ -177,6 +194,7 @@ end
 function M.setup()
   if not config.values.keys then return detach() end
   guard_paste()
+  guard_mapped_keys()
   if vim.fn.maparg("<F2>", "n") == "" then vim.keymap.set("n", "<F2>", M.open_menu, { desc = MENU }) end
 end
 

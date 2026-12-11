@@ -34,11 +34,12 @@ Each option is `true` by default. Set one to `false` to turn off that feature:
 
 ## Header effects
 
-Cinch's newest header and your message header show what Cinch is doing. When several effects apply to one header, the plugin picks one at random and keeps it until the list of possible effects changes. A chat with less than 52 columns for text gets plain headers.
+Cinch's newest header and your message header show what Cinch is doing. When several effects apply to one header, the plugin picks one at random and keeps it until the list of possible effects changes. A chat with less than 52 columns for text gets plain headers. The `⟧` buckle stays open during a run, and flashes when it closes.
 
 | Effect | Looks like | Meaning |
 | --- | --- | --- |
-| Ratchet | `⟦ Cinch   ═╪═╪═╪══` | One notch per finished tool call since your message, as many as fit. The `⟧` buckle stays open during a run, and flashes when it closes. |
+| Ratchet | `⟦ Cinch   ═╪═╪═╪══` | One notch per finished tool call since your message, as many as fit. |
+| Slack and taut | `⟦ Cinch   ═▔▔▔══▁▁▁══` | Cinch is thinking. The strap wobbles, then twangs tight at the first word or tool call. |
 | Strain | `⟦ Cinch   ═≈═≈≈══` | A tool call has run for five seconds. It shakes more until 30 seconds. |
 | Stitches | `⟦ Cinch ⟧══╳  ╳══╫╫══` | A call failed or was denied. It is sewn up once the same tool succeeds. |
 | Braid | `⟦ Cinch ⟧═╳═─═╳═─` | Subagents are running, in different colors when your colorscheme has enough. |
@@ -56,7 +57,7 @@ Cinch's newest header and your message header show what Cinch is doing. When sev
 
 The plugin keeps keys that you or straps mapped before the chat opened. `F2` also opens the menu outside a chat.
 
-With `keys` on, typing never edits old messages: the first key you press there goes to your message. A key you mapped yourself in insert mode, such as a completion plugin's Enter, skips this protection. Normal-mode edits and pastes can still change old messages. `u` brings back text you deleted, and "Edit an old message" lets `u` remove text you added. To type in old messages, choose "Edit an old message" in the menu.
+With `keys` on, typing never edits old messages: the first key you press there goes to your message. This includes keys you mapped yourself in insert mode. Normal-mode edits and pastes can still change old messages. `u` brings back text you deleted, and "Edit an old message" lets `u` remove text you added. To type in old messages, choose "Edit an old message" in the menu.
 
 ## Custom statuslines
 

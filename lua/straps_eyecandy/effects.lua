@@ -1,11 +1,13 @@
 local highlights = require("straps_eyecandy.highlights")
 local config = require("straps_eyecandy.config")
 local session = require("straps_eyecandy.session")
-local M = { IDLE_MS = 30000, SAG_MS = 8000, FLASH_MS = 600, STRAIN_MS = 5000, STRAIN_FULL_MS = 30000, PULL_MS = 400, WIN_MS = 2000 }
+local M = { IDLE_MS = 30000, SAG_MS = 8000, FLASH_MS = 600, STRAIN_MS = 5000, STRAIN_FULL_MS = 30000, PULL_MS = 400,
+  WIN_MS = 2000, SNAP_MS = 500 }
 local api = vim.api
 local picks, clocks, flashes, sags = {}, {}, {}, {}
 local idle = {}
 local tugs, wins = {}, {}
+local slacks, snaps = {}, {}
 
 local moods = {
   { after = 0, label = "Cinch", speed = 1, reach = 0.26 },
@@ -50,6 +52,10 @@ function M.analyze(buf)
     elseif block.kind ~= "system" and not current then
       begin()
     end
+    if current and block.kind ~= "system" then
+      local body = api.nvim_buf_get_lines(buf, block.first_lnum - 1, block.last_lnum, false)
+      current.quiet = block.kind == "assistant" and not table.concat(body):find("%S")
+    end
     if block.kind == "assistant" then
       current.header = block.marker_lnum
     elseif block.kind == "tool_use" and type(attrs.id) == "string" then
@@ -58,7 +64,7 @@ function M.analyze(buf)
       local name = current.calls[attrs.id]
       current.open[attrs.id] = nil
       current.finished = current.finished + 1
-      if attrs.is_error == true then
+      if attrs.is_error == true or type(attrs.exit) == "number" and attrs.exit ~= 0 then
         current.failures[#current.failures + 1] = { name = name, sewn = false }
       else
         for _, failure in ipairs(current.failures) do
@@ -107,20 +113,40 @@ local function pick(buf, key, names)
   return kept.name
 end
 
+function M.on_screen(buf)
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    if api.nvim_win_get_buf(win) == buf then return true end
+  end
+  return false
+end
+
+local function slack_of(buf, exchange, live, base)
+  local slack = live and exchange.quiet and pick(buf, exchange.index .. "/thinking", { base or "slack", base and "slack" }) == "slack"
+  if slacks[buf] and not slack then snaps[buf] = M.now() end
+  slacks[buf] = slack or nil
+  if snaps[buf] and (slack or M.now() - snaps[buf] >= M.SNAP_MS) then snaps[buf] = nil end
+  if not slack and not snaps[buf] then return end
+  if M.on_screen(buf) then require("straps_eyecandy.ticker").smooth.wake() end
+  return slack and "slack" or "snap"
+end
+
 function M.of_header(buf, exchange)
   if not M.enabled() then return end
   local live = exchange.last and session.running(buf)
   local strain = live and strain_ms(buf, exchange) or 0
   local children = exchange.last and running_children(buf) or {}
   local names = {}
-  if live or exchange.finished > 0 then names[#names + 1] = "ratchet" end
+  if exchange.finished > 0 then names[#names + 1] = "ratchet" end
   if strain >= M.STRAIN_MS then names[#names + 1] = "strain" end
   if #exchange.failures > 0 then names[#names + 1] = "stitches" end
   if #children > 0 then names[#names + 1] = "braid" end
   local name = pick(buf, exchange.index, names)
+  local springy = exchange.last and slack_of(buf, exchange, live, name) or nil
   local flashing = exchange.last and not live and flashes[buf] ~= nil and M.now() - flashes[buf] < M.FLASH_MS
   return {
-    name = name,
+    name = springy or name,
+    smooth = springy ~= nil,
+    snapped = snaps[buf] and M.now() - snaps[buf] or 0,
     unbuckled = live,
     flashing = flashing,
     finished = exchange.finished, failures = exchange.failures, children = children,
@@ -188,12 +214,6 @@ function M.answered(buf, spec, index)
   require("straps_eyecandy.ticker").smooth.wake()
 end
 
-function M.on_screen(buf)
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if api.nvim_win_get_buf(win) == buf then return true end
-  end
-  return false
-end
 
 function M.of_draft(buf)
   if not M.enabled() then return end
@@ -276,6 +296,25 @@ function draw.sag(cells, effect)
   end
 end
 
+local function lift(cell, height, least)
+  cell[1] = height > least and "▔" or height < -least and "▁" or cell[1]
+end
+
+function draw.slack(cells)
+  local seconds = M.now() / 1000
+  for i, cell in ipairs(cells) do
+    local loose = math.min(1, (i - 1) / 4, (#cells - i) / 4)
+    lift(cell, loose * math.sin(i * 0.5 - seconds * 5), 0.45)
+  end
+end
+
+function draw.snap(cells, effect)
+  local strength = math.exp(-effect.snapped / 180) * math.cos(effect.snapped * math.pi * 2 / 160)
+  for i, cell in ipairs(cells) do
+    lift(cell, strength * math.sin(math.pi * (i - 1) / math.max(1, #cells - 1)), 0.25)
+  end
+end
+
 function M.draw(cells, effect)
   if effect and draw[effect.name] then draw[effect.name](cells, effect) end
   return cells
@@ -343,6 +382,7 @@ end
 function M.run_started(buf)
   M.clear_idle(buf)
   flashes[buf], clocks[buf], wins[buf], tugs[buf] = nil, nil, nil, nil
+  slacks[buf], snaps[buf] = nil, nil
   if picks[buf] then picks[buf].draft = nil end
 end
 
@@ -354,6 +394,7 @@ end
 function M.forget(buf)
   M.clear_idle(buf)
   picks[buf], clocks[buf], flashes[buf], wins[buf], tugs[buf] = nil, nil, nil, nil, nil
+  slacks[buf], snaps[buf] = nil, nil
 end
 
 return M
