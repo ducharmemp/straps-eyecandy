@@ -1,0 +1,137 @@
+vim.env.XDG_CONFIG_HOME = vim.fn.tempname()
+vim.env.XDG_STATE_HOME = vim.fn.tempname()
+vim.env.XDG_DATA_HOME = vim.fn.tempname()
+for _, name in ipairs({ "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME" }) do vim.fn.mkdir(vim.env[name], "p") end
+
+local here = debug.getinfo(1, "S").source:sub(2)
+local root = vim.fn.fnamemodify(here, ":p:h:h")
+local straps_root = vim.env.STRAPS_ROOT
+if not straps_root or straps_root == "" then
+  straps_root = vim.fn.fnamemodify(root .. "/../straps", ":p"):gsub("/$", "")
+end
+assert(vim.fn.isdirectory(straps_root .. "/lua/straps") == 1, "no straps checkout at " .. straps_root .. " (set STRAPS_ROOT)")
+
+vim.opt.rtp:prepend(straps_root)
+vim.opt.rtp:prepend(root)
+package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;"
+  .. straps_root .. "/lua/?.lua;" .. straps_root .. "/lua/?/init.lua;" .. package.path
+
+local H = { root = root, straps_root = straps_root }
+
+local BOOT = [[
+  local straps_root, root, opts, columns = ...
+  vim.o.termguicolors = true
+  vim.o.mouse = "a"
+  vim.o.swapfile = false
+  vim.opt.rtp:prepend(straps_root)
+  vim.opt.rtp:prepend(root)
+  vim.cmd("filetype plugin on")
+  require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+  vim.cmd.runtime("plugin/straps.lua")
+  vim.cmd.runtime("plugin/straps_eyecandy.lua")
+  _G.sends, _G.holding = 0, {}
+  require("straps.registry").define({ name = "fn.provider", kind = "fn", source = [=[return function(req, ctx)
+    _G.sends = _G.sends + 1
+    if _G.hold then ctx.await(function(done)
+      _G.holding[#_G.holding + 1] = done
+      ctx.on_cancel(function() done() end)
+    end) end
+    return { stop_reason = "end_turn", content = { { type = "text", text = "the stub reply" } } }
+  end]=] })
+  require("straps_eyecandy").setup(opts)
+]]
+
+function H.child(opts, size, args)
+  local child = {}
+  local command = { vim.env.NVIM_PROG or vim.v.progpath, "--embed", "-u", "NONE", "-i", "NONE" }
+  if vim.env.NVIM_PROG then command = vim.list_extend({ "env", "-u", "VIMRUNTIME" }, command) end
+  vim.list_extend(command, args or {})
+  child.job = vim.fn.jobstart(command, { rpc = true })
+  size = size or { 80, 24 }
+  vim.rpcrequest(child.job, "nvim_ui_attach", size[1], size[2], { rgb = true })
+
+  function child.lua(code, ...)
+    local value = vim.rpcrequest(child.job, "nvim_exec_lua", code, { ... })
+    if value == vim.NIL then return nil end
+    return value
+  end
+
+  function child.settle(ms)
+    vim.wait(ms or 120, function() return false end, 10)
+  end
+
+  function child.input(keys)
+    vim.rpcrequest(child.job, "nvim_input", keys)
+    child.settle()
+  end
+
+  function child.mode()
+    return vim.rpcrequest(child.job, "nvim_get_mode").mode
+  end
+
+  function child.screen()
+    return child.lua([[
+      local out = {}
+      for row = 1, vim.o.lines do
+        local line = {}
+        for col = 1, vim.o.columns do line[col] = vim.fn.screenstring(row, col) end
+        out[row] = (table.concat(line):gsub("%s+$", ""))
+      end
+      return out
+    ]])
+  end
+
+  function child.find(text, from)
+    for row, line in ipairs(child.screen()) do
+      local at = row >= (from or 1) and line:find(text, 1, true)
+      if at then return row, vim.fn.strdisplaywidth(line:sub(1, at - 1)) + 1 end
+    end
+  end
+
+  function child.see(text, from)
+    local row, col
+    vim.wait(1500, function()
+      row, col = child.find(text, from)
+      return row ~= nil
+    end, 25)
+    return row, col
+  end
+
+  function child.click(text, times, from)
+    local row, col = child.see(text, from)
+    assert(row, "not on screen: " .. text .. "\n" .. table.concat(child.screen(), "\n"))
+    for _ = 1, times or 1 do child.mouse(row, col + 1) end
+    child.settle(200)
+  end
+
+  function child.mouse(row, col, release_row)
+    for _, kind in ipairs({ "press", "release" }) do
+      local at = kind == "release" and release_row or row
+      vim.rpcrequest(child.job, "nvim_input_mouse", "left", kind, "", 0, at - 1, col - 1)
+    end
+    child.settle(60)
+  end
+
+  function child.session()
+    child.lua([[vim.cmd("Straps") vim.cmd("only") _G.s = vim.api.nvim_get_current_buf()]])
+    child.settle()
+  end
+
+  function child.transcript()
+    return child.lua([[return table.concat(require("straps.state").transcript_lines(_G.s), "\n")]])
+  end
+
+  function child.draft()
+    return child.lua([[return require("straps.state").draft_text(_G.s)]])
+  end
+
+  function child.stop()
+    vim.fn.jobstop(child.job)
+  end
+
+  if opts ~= false then child.lua(BOOT, straps_root, root, opts or {}) end
+  child.settle(250)
+  return child
+end
+
+return H

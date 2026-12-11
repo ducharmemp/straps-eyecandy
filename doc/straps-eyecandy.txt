@@ -1,0 +1,85 @@
+*straps-eyecandy.txt*  A beginner-friendly interface for straps.nvim
+
+==============================================================================
+SETUP                                                  *straps-eyecandy-setup*
+
+Requires Neovim 0.11 or newer and straps.nvim.
+>lua
+    require("straps").setup()
+    require("straps_eyecandy").setup()
+<
+Options, each `true` by default:
+
+    headers       strap-shaped headers
+    colors        gradients, tool colors, filled statusline labels
+    statusline    statusline buttons
+    keys          the keys in |straps-eyecandy-keys|
+    home          the home screen at startup
+    animate       the moving mark during a run, and |straps-eyecandy-effects|
+
+==============================================================================
+HEADER EFFECTS                                       *straps-eyecandy-effects*
+
+Needs `headers` and `animate`. When several effects apply to one header, one is
+picked at random and kept until the list of possible effects changes. A chat
+with less than 52 columns for text gets plain headers.
+
+    ratchet       one notch per finished tool call since your message; the
+                  buckle stays open during a run
+    strain        a tool call has run for five seconds or more
+    stitches      a call failed or was denied; sewn up once the same tool
+                  succeeds
+    braid         subagents are running
+    tug of war    Cinch needs your permission; say yes and Cinch wins, say no
+                  and you win; core's modal prompts and policy consent
+                  requests show no winner
+    sag           your message has been empty for 30 seconds
+
+==============================================================================
+COMMANDS                                            *straps-eyecandy-commands*
+
+:StrapsHome                                                      *:StrapsHome*
+    Open the home screen.
+
+:StrapsMenu                                                      *:StrapsMenu*
+    Open the menu.
+
+:StrapsTour                                                      *:StrapsTour*
+    Learn the basics in a practice buffer. Sends nothing.
+
+==============================================================================
+KEYS                                                    *straps-eyecandy-keys*
+
+In a chat:
+
+    CTRL-S          send your message and stop typing
+    <F2>            open the menu
+    i a o I A O     in old messages, jump to your message
+    u               undo, unless that would shorten the conversation
+
+Keys you or straps mapped before the chat opened are kept. <F2> also opens the
+menu outside a chat. With `keys` on, typing never edits old messages unless you
+choose "Edit an old message" in the menu. Normal-mode edits and pastes still
+can, and so can insert-mode keys you mapped yourself.
+
+Custom statusline: >vim
+    %{%v:lua.require'straps_eyecandy'.statusline()%}
+<
+
+
+==============================================================================
+COLORS                                                *straps-eyecandy-colors*
+
+Link any of these groups to change it:
+
+    StrapsEyecandyYou1 .. You8          your header, left to right
+    StrapsEyecandyCinch1 .. Cinch8      Cinch's header
+    StrapsEyecandyNotice1 .. Notice8    other agents' and harness headers
+    StrapsEyecandyHeat1 .. Heat8        strain and torn straps
+    StrapsEyecandyMarkText              the tug of war knot
+    StrapsEyecandyToolRead, ToolEdit, ToolDelete, ToolRun, ToolWeb, ToolAgent
+    StrapsEyecandyTyping, Commands, Working, Needs      statusline labels
+
+Run |:checkhealth| straps_eyecandy to check the setup.
+
+ vim:tw=78:ft=help:norl:
