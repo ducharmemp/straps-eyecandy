@@ -4,6 +4,7 @@ local api = vim.api
 local applied = {}
 
 M.STEPS = 8
+M.FILL_CONTRAST = 1.5
 
 local gradients = {
   You = { { "Function", "DiagnosticInfo" }, { "Special", "String", "DiagnosticOk" }, "StrapsRoleUser" },
@@ -25,6 +26,13 @@ local links = {
 }
 
 local bar = { Mark = "Special", GaugeOk = "DiagnosticOk", GaugeWarn = "DiagnosticWarn", GaugeFull = "DiagnosticError" }
+local hues = {
+  Fail = { "DiagnosticError" }, Wait = { "DiagnosticWarn" }, EndOk = { "DiagnosticOk" }, WorkingFg = labels.Working,
+  GaugeOkFg = { "DiagnosticOk" }, GaugeWarnFg = { "DiagnosticWarn" }, GaugeFullFg = { "DiagnosticError" },
+}
+local lane_sources = { "Cinch1", "You1", "Notice1", "Cinch8", "You8", "Notice8", "Cinch4", "You4", "Notice4" }
+local tab_states = { "WorkingFg", "EndOk", "Fail", "Muted" }
+local lanes = { "StrapsEyecandyCinch1" }
 
 local tools = {
   Read = { "read_file", "read_node", "read_symbol", "grep", "glob", "tree", "path_info", "symbols", "workspace_symbols",
@@ -85,13 +93,27 @@ local function readable(bg)
   return M.contrast(0x000000, bg) >= M.contrast(0xffffff, bg) and 0x000000 or 0xffffff
 end
 
-local function on_statusline(group)
-  local line = api.nvim_get_hl(0, { name = "StatusLine", link = false })
+local function line_bg(base)
+  local line = api.nvim_get_hl(0, { name = base, link = false })
+  if line.reverse then return line.fg or color("Normal") end
+  return line.bg
+end
+
+local function on_line(group, base, glyph)
+  local line = api.nvim_get_hl(0, { name = base, link = false })
   local fg, bg = line.fg, line.bg
   if line.reverse then fg, bg = bg or color("Normal"), fg or color("Normal") end
   local hue = color(group)
   if not vim.o.termguicolors or not bg or not hue then return { link = group } end
-  if M.contrast(hue, bg) < 4.5 then hue = fg or readable(bg) end
+  if glyph then
+    local toward = readable(bg)
+    for step = 0, 10 do
+      local tried = mix(hue, toward, step / 10)
+      if M.contrast(tried, bg) >= 3 then return { fg = tried, bg = bg } end
+    end
+    return { fg = toward, bg = bg }
+  end
+  if M.contrast(hue, bg) < 4.5 then hue = (fg and M.contrast(fg, bg) >= 4.5) and fg or readable(bg) end
   return { fg = hue, bg = bg }
 end
 
@@ -142,6 +164,14 @@ function M.tool(name)
   return config.values.colors and family_of[name] or nil
 end
 
+local function tab_wait()
+  local fill, bg = api.nvim_get_hl(0, { name = "StrapsEyecandyNeeds", link = false }).bg, line_bg("TabLine")
+  if not vim.o.termguicolors or not fill or not bg or M.contrast(fill, bg) >= M.FILL_CONTRAST then
+    return { link = "StrapsEyecandyNeeds" }
+  end
+  return vim.tbl_extend("force", on_line("StrapsEyecandyWait", "TabLine", true), { bold = true })
+end
+
 function M.apply()
   local rich = config.values.colors
   for kind, pair in pairs(gradients) do
@@ -168,8 +198,33 @@ function M.apply()
       set("StrapsEyecandy" .. label, { reverse = true, bold = true, cterm = { reverse = true, bold = true } })
     end
   end
-  for name, source in pairs(bar) do set("StrapsEyecandy" .. name, on_statusline(source)) end
+  for name, source in pairs(bar) do set("StrapsEyecandy" .. name, on_line(source, "StatusLine")) end
   for name, target in pairs(links) do set("StrapsEyecandy" .. name, { link = target }) end
+  local taken = {}
+  for name, candidates in pairs(hues) do
+    local hue, source = pick(candidates)
+    if vim.o.termguicolors and hue then hue = legible(hue) end
+    set("StrapsEyecandy" .. name, (vim.o.termguicolors and hue) and { fg = hue } or { link = source })
+    if hue and (name == "Fail" or name == "Wait" or name == "EndOk" or name == "WorkingFg") then taken[hue] = true end
+  end
+  for _, name in ipairs(tab_states) do set("StrapsEyecandyTab" .. name, on_line("StrapsEyecandy" .. name, "TabLine", true)) end
+  set("StrapsEyecandyTabWait", tab_wait())
+  lanes = {}
+  local seen = {}
+  for i, source in ipairs(lane_sources) do
+    local name = "StrapsEyecandyLane" .. i
+    set(name, { link = "StrapsEyecandy" .. source })
+    local hue = color(name)
+    if rich and hue and not seen[hue] and not taken[hue] then
+      seen[hue] = true
+      lanes[#lanes + 1] = name
+    end
+  end
+  if #lanes == 0 then lanes = { "StrapsEyecandyCinch1" } end
+end
+
+function M.lane(index)
+  return lanes[(index - 1) % #lanes + 1]
 end
 
 function M.strap(kind, width, char, first)
@@ -188,8 +243,11 @@ end
 function M.setup()
   M.apply()
   local group = api.nvim_create_augroup("StrapsEyecandyColors", { clear = true })
-  api.nvim_create_autocmd("ColorScheme", { group = group, callback = M.apply })
-  api.nvim_create_autocmd("OptionSet", { group = group, pattern = "termguicolors", callback = M.apply })
+  api.nvim_create_autocmd("ColorScheme", { group = group, callback = function()
+    M.apply()
+    vim.schedule(M.apply)
+  end })
+  api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "termguicolors", "background" }, callback = M.apply })
 end
 
 return M

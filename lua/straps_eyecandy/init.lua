@@ -11,11 +11,21 @@ function M.statusline()
 end
 
 function M.setup(opts)
-  require("straps_eyecandy.config").apply(opts)
   assert(pcall(require, "straps"), "straps_eyecandy: straps.nvim is missing from runtimepath")
+  assert(require("straps.ui").add_decorator, "straps_eyecandy: update straps.nvim for decorator support")
+  local ok, renderer = pcall(require, "straps-render")
+  assert(ok and renderer.ready and renderer.ready(),
+    "straps_eyecandy: install straps-render.nvim and call require('straps-render').setup() first")
+  require("straps_eyecandy.config").apply(opts)
   require("straps_eyecandy.highlights").setup()
   require("straps_eyecandy.headers").setup()
   require("straps_eyecandy.statusline").setup()
+  local values = require("straps_eyecandy.config").values
+  local deck = require("straps_eyecandy.deck")
+  if values.deck then deck.setup() else deck.teardown() end
+  require("straps_eyecandy.session").watch_renames()
+  require("straps_eyecandy.tabline").setup(values.tabline)
+  require("straps_eyecandy.agents").setup(values.agents)
   local keys = require("straps_eyecandy.keys")
   keys.setup()
   local group = api.nvim_create_augroup("StrapsEyecandy", { clear = true })
@@ -23,6 +33,12 @@ function M.setup(opts)
   api.nvim_create_autocmd("User", { group = group, pattern = "StrapsStatusChanged", callback = function(ev)
     local buf = ev.data and ev.data.bufnr
     if buf then keys.attach(buf) end
+  end })
+  api.nvim_create_autocmd("BufFilePost", { group = group, callback = function(ev)
+    require("straps_eyecandy.session").refresh_name(ev.buf)
+  end })
+  api.nvim_create_autocmd("BufWipeout", { group = group, callback = function(ev)
+    require("straps_eyecandy.session").forget(ev.buf)
   end })
   for _, buf in ipairs(api.nvim_list_bufs()) do
     if vim.b[buf].straps_session == true then

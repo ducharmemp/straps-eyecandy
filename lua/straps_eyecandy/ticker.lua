@@ -22,10 +22,12 @@ local function new(interval)
 
   function ticker.step()
     local more = false
-    for _, step in pairs(subscribers) do
-      local ok, wants = pcall(step)
-      more = (ok and wants == true) or more
-    end
+    require("straps_eyecandy.session").within_frame(function()
+      for _, step in pairs(subscribers) do
+        local ok, wants = pcall(step)
+        more = (ok and wants == true) or more
+      end
+    end)
     if not more or not config.values.animate then stop() end
   end
 

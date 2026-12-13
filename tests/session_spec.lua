@@ -52,34 +52,74 @@ describe("headers", function()
     assert(c.see("━━━━⟦ you ⟧ type your message here · F2 menu ━"))
     assert.are.same(before, c.lua([[return { vim.api.nvim_buf_get_lines(_G.s, 0, -1, false), vim.bo[_G.s].modified }]]))
   end)
-  it("decorating twice changes nothing and unknown marks are untouched", function()
-    start()
-    history()
+  local check = assert
+  it("rejects an unconfigured renderer before changing EyeCandy state", function()
+    c = H.child(false)
     local result = c.lua([[
-      local ns = vim.api.nvim_create_namespace("straps_render")
-      local odd = vim.api.nvim_buf_set_extmark(_G.s, ns, 1, 0, { virt_text = { { "a", "Error" }, { "b", "Error" }, { "c", "Error" } } })
-      local headers = require("straps_eyecandy.headers")
-      headers.decorate(_G.s)
-      local once = vim.api.nvim_buf_get_extmarks(_G.s, ns, 0, -1, { details = true })
-      headers.decorate(_G.s)
-      local twice = vim.api.nvim_buf_get_extmarks(_G.s, ns, 0, -1, { details = true })
-      return { vim.deep_equal(once, twice), vim.api.nvim_buf_get_extmark_by_id(_G.s, ns, odd, { details = true })[3].virt_text }
+      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+      local renderer = require("straps-render")
+      local ec, config = require("straps_eyecandy"), require("straps_eyecandy.config")
+      local before = vim.deepcopy(config.values)
+      local ok, err = pcall(ec.setup, { home = false })
+      return { ok = ok, err = tostring(err), ready = ec.ready(), renderer = renderer.ready(), unchanged = vim.deep_equal(before, config.values) }
     ]])
-    assert.is_true(result[1])
-    assert.are.same({ { "a", "Error" }, { "b", "Error" }, { "c", "Error" } }, result[2])
+    check(not result.ok, "setup accepted an unconfigured renderer")
+    check(result.err:find("straps-render", 1, true), result.err)
+    check(not result.ready, "EyeCandy became ready")
+    check(not result.renderer, "EyeCandy configured the renderer")
+    check(result.unchanged, "setup changed the config")
   end)
-  it("keeps a user's own fn.render and health reports it", function()
-    start({ headers = false })
-    c.lua([[require("straps.registry").define({ name = "fn.render", kind = "fn", source = "return function() end" }, { scope = "global" })
-      require("straps_eyecandy").setup({ home = false })]])
-    assert.are.equal("replaced", c.lua([[return require("straps_eyecandy.headers").status()]]))
-    assert(c.lua([[vim.cmd("checkhealth straps_eyecandy") return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
-      :find("another definition of fn.render", 1, true))
+  it("rejects a core without add_decorator before changing the config", function()
+    c = H.child(false)
+    local result = c.lua([[
+      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+      require("straps-render").setup()
+      require("straps.ui").add_decorator = nil
+      local config = require("straps_eyecandy.config")
+      local before = vim.deepcopy(config.values)
+      local ok = pcall(require("straps_eyecandy").setup, { home = false })
+      return { ok, vim.deep_equal(before, config.values) }
+    ]])
+    check(not result[1], "setup accepted a core without add_decorator")
+    check(result[2], "setup changed the config")
   end)
-  it("a second setup keeps its own renderer active", function()
-    start()
-    c.lua([[require("straps_eyecandy").setup({ home = false })]])
-    assert.are.equal("active", c.lua([[return require("straps_eyecandy.headers").status()]]))
+  it("keeps the core renderer and fold summary across repeated setup", function()
+    c = H.child(false)
+    local result = c.lua([[
+      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+      require("straps-render").setup()
+      local ui, registry = require("straps.ui"), require("straps.registry")
+      local render, fold = assert(registry.bind("fn.render")), assert(ui._fold_summary)
+      local out = {}
+      for i = 1, 2 do
+        require("straps_eyecandy").setup({ home = false })
+        out[i] = { registry.bind("fn.render") == render, ui._fold_summary == fold }
+      end
+      return out
+    ]])
+    for i = 1, 2 do
+      check(result[i][1], "setup " .. i .. " replaced fn.render")
+      check(result[i][2], "setup " .. i .. " replaced _fold_summary")
+    end
+  end)
+  it("keeps a custom renderer active when eyecandy is toggled after repeated setup", function()
+    start({ animate = false })
+    history()
+    c.lua([[
+      require("straps-render").register("custom", { header = function(info, chunks)
+        if info.kind == "assistant" then table.insert(chunks, 1, { "CUSTOM ", "Normal" }) return chunks end
+      end })
+      require("straps_eyecandy").setup({ home = false, animate = false })
+    ]])
+    check(c.see("CUSTOM "), "missing custom header")
+    check(c.see("════⟦ Cinch ⟧"), "missing eyecandy header")
+    c.lua([[require("straps-render").set_enabled("eyecandy", false, _G.s)]])
+    c.settle()
+    check(c.find("CUSTOM "), "disabling eyecandy disabled the custom renderer")
+    check(not c.find("⟦ Cinch ⟧"), "disabled eyecandy still drew a header")
+    c.lua([[require("straps-render").set_enabled("eyecandy", true, _G.s)]])
+    check(c.see("════⟦ Cinch ⟧"), "missing restored header")
+    check(c.find("CUSTOM "), "restoring eyecandy disabled the custom renderer")
   end)
   it("colors only the tool name in a closed fold", function()
     start()
@@ -91,6 +131,9 @@ describe("headers", function()
     local chunks = c.lua([[return require("straps.ui")._fold_summary(_G.s, ...)]], line)
     assert.are.same({ { "▸ ", "StrapsRule" }, { "bash", "StrapsEyecandyToolRun" }, { " · ", "StrapsRule" }, { "ok", "StrapsRule" },
       { "  ls", "Normal" } }, chunks)
+    local plain = c.lua([[require("straps-render").set_enabled("eyecandy", false, _G.s)
+      return require("straps.ui")._fold_summary(_G.s, ...)]], line)
+    check(plain[2][2] ~= "StrapsEyecandyToolRun", "disabled eyecandy still colored the fold")
   end)
 end)
 
@@ -310,11 +353,130 @@ describe("statusline", function()
     request()
     assert(c.see("Cinch is asking for permission"))
   end)
+  it("keeps the statusline buttons when reading the chat's name raises an error", function()
+    start()
+    local out = c.lua([[
+      local session = require("straps_eyecandy.session")
+      session.name = function() error("name boom") end
+      return require("straps_eyecandy.statusline").render()
+    ]])
+    assert.truthy(out:find("COMMANDS", 1, true), out)
+  end)
+  it("re-raises an error inside a frame with its traceback and stops caching after it", function()
+    start()
+    local out = c.lua([[
+      local session = require("straps_eyecandy.session")
+      local attention = require("straps.attention")
+      local wait = attention.permission_wait
+      attention.permission_wait = function() return false end
+      local ok, err = pcall(session.within_frame, function()
+        session.needs_permission(_G.s)
+        error("frame boom")
+      end)
+      attention.permission_wait = function(b) return b == _G.s end
+      local after = session.needs_permission(_G.s)
+      attention.permission_wait = wait
+      local first = tostring(err):match("^[^\n]*")
+      return { ok = ok, boom = first:find("frame boom$") ~= nil, wrapped = first:find("session.lua", 1, true) ~= nil, trace = tostring(err):find("stack traceback", 1, true) ~= nil, after = after }
+    ]])
+    assert.are.same({ ok = false, boom = true, wrapped = false, trace = true, after = true }, out)
+  end)
+
+  it("drops Neovim's Lua: prefix from an error cause", function()
+    start()
+    local out = c.lua([[
+      local session = require("straps_eyecandy.session")
+      local _, err = pcall(vim.api.nvim_win_call, 0, function() error("Vim:E36: Not enough room", 0) end)
+      return { raw = tostring(err), cause = session.cause(err) }
+    ]])
+    assert.are.equal("Vim:E36: Not enough room", out.cause, out.raw)
+  end)
+
+  it("returns every result of the function a frame runs, nils included", function()
+    start()
+    local out = c.lua([[
+      local session = require("straps_eyecandy.session")
+      local inner
+      local outer = select("#", session.within_frame(function()
+        inner = select("#", session.within_frame(function() return nil, nil, 3 end))
+        return nil, 2
+      end))
+      local _, _, third = session.within_frame(function() return nil, nil, 3 end)
+      return { outer = outer, inner = inner, third = third }
+    ]])
+    assert.are.same({ outer = 2, inner = 3, third = 3 }, out)
+  end)
+
+  it("keeps a subagent's lane color after :file renames it", function()
+    start()
+    local out = c.lua([[
+      local session = require("straps_eyecandy.session")
+      local kids = {}
+      for i = 1, 2 do vim.cmd("tabnew") vim.cmd("Straps") kids[i] = vim.api.nvim_get_current_buf() vim.b.straps_parent = _G.s vim.cmd("tabclose") end
+      local before = { session.lane(kids[1]), session.lane(kids[2]) }
+      vim.api.nvim_buf_call(kids[1], function() vim.cmd("file kidrenamed.straps") end)
+      return { before = before, after = { session.lane(kids[1]), session.lane(kids[2]) } }
+    ]])
+    assert.are.same(out.before, out.after)
+  end)
+
+  it("checks each chat for a permission wait once per animation frame", function()
+    start()
+    local out = c.lua([[
+      local kids = {}
+      for i = 1, 30 do
+        vim.cmd("tabnew") vim.cmd("Straps") kids[i] = vim.api.nvim_get_current_buf() vim.b[kids[i] ].straps_parent = i == 30 and kids[1] or _G.s vim.cmd("tabclose")
+      end
+      local session = require("straps_eyecandy.session")
+      local attention = require("straps.attention")
+      local wait = attention.permission_wait
+      local calls = 0
+      attention.permission_wait = function(b) calls = calls + 1 return b == kids[30] end
+      local answers = {}
+      local ticker = require("straps_eyecandy.ticker")
+      ticker.subscribe("probe", function()
+        for i, kid in ipairs(kids) do
+          answers[kid] = session.needs_permission(kid)
+          if i == 15 then session.within_frame(function() session.needs_permission(kid) end) end
+        end
+        answers.root = session.needs_permission(_G.s)
+      end)
+      local before = calls
+      ticker.step()
+      local framed = calls - before
+      ticker.subscribe("probe", nil)
+      local plain = { root = session.needs_permission(_G.s), first = session.needs_permission(kids[1] ), second = session.needs_permission(kids[2] ) }
+      attention.permission_wait = wait
+      return { framed = framed, root = answers.root, first = answers[kids[1] ], second = answers[kids[2] ], last = answers[kids[30] ], plain = plain }
+    ]])
+    assert(out.framed <= 32, tostring(out.framed))
+    assert.are.same({ root = true, first = true, second = false, last = true }, { root = out.root, first = out.first, second = out.second, last = out.last })
+    assert.are.same({ root = true, first = true, second = false }, out.plain)
+  end)
   it("health reports the headers and the statusline", function()
     start()
     c.lua([[vim.cmd("checkhealth straps_eyecandy")]])
     local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
     assert(text:find("strap headers are active", 1, true) and text:find("statusline buttons are active", 1, true), text)
+  end)
+  it("health warns about a custom fn.render, a renderer that is not ready and a core without decorators", function()
+    start()
+    local function health(setup)
+      return c.lua(setup .. [[
+        vim.cmd("checkhealth straps_eyecandy")
+        local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+        vim.cmd("bwipeout!")
+        return text
+      ]])
+    end
+    local text = health("")
+    assert(text:find("straps-render is ready", 1, true), text)
+    text = health([[require("straps.registry").define({ name = "fn.render", kind = "fn", source = "return function() end" }, { scope = "global" })]])
+    assert(text:find("Custom fn.render must call straps.ui._render", 1, true), text)
+    text = health([[require("straps-render").ready = function() return false end]])
+    assert(text:find("Install straps-render.nvim", 1, true), text)
+    text = health([[require("straps.ui").add_decorator = nil]])
+    assert(text:find("Update straps.nvim for decorator support", 1, true), text)
   end)
   it("a later setup turns every feature off", function()
     start()
@@ -727,6 +889,22 @@ describe("menu", function()
     c.input("<F2>")
     assert(c.see("Stop Cinch"))
   end)
+  it("drops the straps prefix from a notice that does not fit the message area", function()
+    start()
+    local out = c.lua([[
+      vim.o.columns = 30
+      local said = {}
+      vim.notify = function(text) said[#said + 1] = text end
+      local session = require("straps_eyecandy.session")
+      session.notify("straps: short", vim.log.levels.WARN)
+      session.notify("straps: the deck has no room for the timeline", vim.log.levels.WARN)
+      return { said = said, room = vim.v.echospace - 1 }
+    ]])
+    assert.are.equal("straps: short", out.said[1])
+    assert.are.equal(1, out.said[2]:find("the deck", 1, true), out.said[2])
+    assert(vim.api.nvim_strwidth(out.said[2]) <= out.room, out.said[2])
+  end)
+
   it("every letter is unique and every command exists", function()
     start()
     request()

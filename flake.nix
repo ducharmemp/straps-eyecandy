@@ -5,17 +5,24 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     straps.url = "git+https://github.com/ducharmemp/straps";
     straps.inputs.nixpkgs.follows = "nixpkgs";
+    straps-render = { url = "github:ducharmemp/straps-render.nvim"; flake = false; };
   };
 
-  outputs = { self, nixpkgs, straps }:
+  outputs = { self, nixpkgs, straps, straps-render }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
+      mkRenderer = pkgs: pkgs.vimUtils.buildVimPlugin {
+        pname = "straps-render.nvim";
+        version = straps-render.shortRev or "dev";
+        src = straps-render;
+      };
       mkEyecandy = pkgs: pkgs.vimUtils.buildVimPlugin {
         pname = "straps-eyecandy";
         version = self.shortRev or self.dirtyShortRev or "dev";
         src = self;
+        dependencies = [ (mkRenderer pkgs) ];
         meta = {
           description = "Beginner-friendly interface for straps.nvim sessions";
           license = nixpkgs.lib.licenses.mit;
@@ -25,7 +32,7 @@
       mkTrynix = pkgs: pkgs.wrapNeovimUnstable pkgs.neovim-unwrapped {
         plugins = [ straps.packages.${pkgs.stdenv.hostPlatform.system}.default (mkEyecandy pkgs) ];
         waylandSupport = false;
-        luaRcContent = ''require("straps").setup({}) require("straps_eyecandy").setup({})'';
+        luaRcContent = ''require("straps").setup({}) require("straps-render").setup() require("straps_eyecandy").setup({})'';
         wrapperArgs = [ "--prefix" "PATH" ":" (nixpkgs.lib.makeBinPath [ pkgs.curl pkgs.ripgrep ]) ];
       };
     in
@@ -68,6 +75,8 @@
             config = lib.mkIf cfg.enable {
               extraPlugins = [ cfg.package ];
               extraConfigLua = lib.mkAfter ''
+                local renderer = require("straps-render")
+                if not renderer.ready() then renderer.setup() end
                 require("straps_eyecandy").setup(${lib.generators.toLua { } cfg.settings})
               '';
             };
@@ -89,6 +98,7 @@
             export HOME=$TMPDIR
             export XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state XDG_CACHE_HOME=$TMPDIR/cache
             export STRAPS_ROOT=${straps}
+            export STRAPS_RENDER_ROOT=${straps-render}
             fail=0
             for t in tests/*_spec.lua; do
               echo "== $t"
@@ -108,6 +118,7 @@
           ];
           shellHook = ''
             export STRAPS_ROOT=''${STRAPS_ROOT:-${straps}}
+            export STRAPS_RENDER_ROOT=''${STRAPS_RENDER_ROOT:-${straps-render}}
           '';
         };
       });

@@ -35,6 +35,111 @@ describe("colors", function()
     local middle = hl("StrapsEyecandyYou4", false).fg
     assert(middle ~= 0xff0000 and middle ~= 0x5599ff, "no blend")
   end)
+  it("draws each tabline glyph readable on the tabline's background", function()
+    scheme(0xff0000)
+    vim.api.nvim_set_hl(0, "TabLine", { bg = hl("StrapsEyecandyWait", false).fg, fg = 0xffffff })
+    vim.cmd("doautocmd ColorScheme")
+    local fill = hl("TabLine", false).bg
+    for _, name in ipairs({ "WorkingFg", "EndOk", "Fail", "Muted" }) do
+      local tab = hl("StrapsEyecandyTab" .. name, false)
+      assert.are.equal(fill, tab.bg, name)
+      assert(highlights.contrast(tab.fg, tab.bg) >= 3, name)
+    end
+  end)
+  it("keeps state colors readable on a light background", function()
+    vim.cmd("hi clear")
+    vim.api.nvim_set_hl(0, "Normal", { fg = 0x000000, bg = 0xffffff })
+    vim.api.nvim_set_hl(0, "DiagnosticOk", { fg = 0xf0fff0 })
+    vim.cmd("doautocmd ColorScheme")
+    assert(highlights.contrast(hl("StrapsEyecandyEndOk", false).fg, 0xffffff) >= 3)
+  end)
+  it("keeps lane colors apart from the state colors", function()
+    scheme(0xff0000)
+    local states = {}
+    for _, name in ipairs({ "Wait", "WorkingFg", "EndOk", "Fail" }) do states[hl("StrapsEyecandy" .. name, false).fg] = name end
+    local seen = {}
+    for i = 1, 9 do
+      local fg = hl(highlights.lane(i), false).fg
+      assert.is_nil(states[fg], highlights.lane(i))
+      seen[fg] = true
+    end
+    assert(vim.tbl_count(seen) >= 3, vim.inspect(seen))
+  end)
+  it("finds a second lane color when every header starts on the running color and ends on one hue", function()
+    vim.cmd("hi clear")
+    for _, group in ipairs({ "Function", "Keyword", "Identifier" }) do vim.api.nvim_set_hl(0, group, { fg = 0xff4040 }) end
+    for _, group in ipairs({ "Special", "Constant", "Type" }) do vim.api.nvim_set_hl(0, group, { fg = 0x4040ff }) end
+    vim.cmd("doautocmd ColorScheme")
+    local seen = {}
+    for i = 1, 9 do seen[hl(highlights.lane(i), false).fg] = true end
+    assert(vim.tbl_count(seen) >= 2, vim.inspect(seen))
+    assert.are_not.equal(hl(highlights.lane(1), false).fg, hl(highlights.lane(2), false).fg)
+  end)
+  it("uses a lane color you link even when its source color repeats", function()
+    vim.cmd("hi clear")
+    for _, group in ipairs({ "Function", "Keyword", "Identifier" }) do vim.api.nvim_set_hl(0, group, { fg = 0xff4040 }) end
+    for _, group in ipairs({ "Special", "Constant", "Type" }) do vim.api.nvim_set_hl(0, group, { fg = 0x4040ff }) end
+    vim.api.nvim_set_hl(0, "StrapsEyecandyLane2", { fg = 0x22aa22 })
+    vim.cmd("doautocmd ColorScheme")
+    local used = {}
+    for i = 1, 9 do used[highlights.lane(i)] = true end
+    assert.is_true(used.StrapsEyecandyLane2, vim.inspect(used))
+  end)
+  it("keeps the tabline glyphs for needing you and running apart under habamax and pablo", function()
+    for _, name in ipairs({ "pablo", "habamax" }) do
+      vim.cmd("colorscheme " .. name)
+      local wait, line = hl("StrapsEyecandyTabWait", false), hl("TabLine", false)
+      assert(wait.bg and wait.bg ~= line.bg, name)
+      assert.are.same(hl("StrapsEyecandyNeeds", false), wait)
+    end
+    assert.are_not.equal(hl("StrapsEyecandyTabWait", false).fg, hl("StrapsEyecandyTabWorkingFg", false).fg)
+    assert.are_not.equal(hl("StrapsEyecandyTabEndOk", false).fg, hl("StrapsEyecandyTabFail", false).fg)
+    vim.cmd("hi clear")
+  end)
+  it("draws the needing-you tab glyph bold on the tabline where the fill would blend into it", function()
+    local seen = {}
+    for _, case in ipairs({ { "desert", "dark" }, { "evening", "dark" }, { "zellner", "light" }, { "retrobox", "light" }, { "habamax", "dark" } }) do
+      vim.o.background = case[2]
+      vim.cmd("colorscheme " .. case[1])
+      local fill, line = hl("StrapsEyecandyNeeds", false).bg, hl("TabLine", false).bg
+      local wait, running = hl("StrapsEyecandyTabWait", false), hl("StrapsEyecandyTabWorkingFg", false)
+      local low = highlights.contrast(fill, line) < 1.5
+      seen[low] = true
+      if low then
+        assert.is_nil(hl("StrapsEyecandyTabWait", true).link, case[1])
+        assert.are.equal(line, wait.bg, case[1])
+        assert(highlights.contrast(wait.fg, line) >= 3, case[1])
+        assert.is_true(wait.bold, case[1])
+        assert.are_not.equal(running.fg, wait.fg, case[1])
+      else
+        assert.are.equal("StrapsEyecandyNeeds", hl("StrapsEyecandyTabWait", true).link, case[1])
+      end
+    end
+    assert.are.same({ [true] = true, [false] = true }, seen)
+    vim.o.background = "dark"
+    vim.cmd("hi clear")
+  end)
+  it("compares the fill with a reversed tabline's foreground", function()
+    vim.cmd("hi clear")
+    vim.api.nvim_set_hl(0, "Normal", { fg = 0xdddddd, bg = 0x101010 })
+    vim.api.nvim_set_hl(0, "DiagnosticWarn", { fg = 0xd7a000 })
+    vim.api.nvim_set_hl(0, "TabLine", { fg = 0xd0a010, reverse = true })
+    vim.cmd("doautocmd ColorScheme")
+    local wait = hl("StrapsEyecandyTabWait", true)
+    assert.is_nil(wait.link)
+    assert.are.equal(0xd0a010, wait.bg)
+    assert.is_true(wait.bold)
+    vim.cmd("hi clear")
+  end)
+  it("recomputes the tabline glyphs after a later ColorScheme autocommand changes the tabline", function()
+    local group = vim.api.nvim_create_augroup("UserLater", { clear = true })
+    vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = function() vim.api.nvim_set_hl(0, "TabLine", { fg = 0xffffff }) end })
+    vim.cmd("colorscheme habamax")
+    vim.wait(50, function() return false end)
+    assert.is_nil(hl("StrapsEyecandyTabWorkingFg", false).bg)
+    vim.api.nvim_del_augroup_by_id(group)
+    vim.cmd("hi clear")
+  end)
   it("follows the colorscheme", function()
     scheme(0xff0000)
     scheme(0x00ff00)

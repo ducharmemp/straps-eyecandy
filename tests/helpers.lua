@@ -10,23 +10,28 @@ if not straps_root or straps_root == "" then
   straps_root = vim.fn.fnamemodify(root .. "/../straps", ":p"):gsub("/$", "")
 end
 assert(vim.fn.isdirectory(straps_root .. "/lua/straps") == 1, "no straps checkout at " .. straps_root .. " (set STRAPS_ROOT)")
+local render_root = vim.env.STRAPS_RENDER_ROOT
+if not render_root or render_root == "" then
+  render_root = vim.fn.fnamemodify(root .. "/../straps-render.nvim", ":p"):gsub("/$", "")
+end
+assert(vim.fn.isdirectory(render_root .. "/lua/straps-render") == 1, "no straps-render checkout at " .. render_root .. " (set STRAPS_RENDER_ROOT)")
 
+vim.opt.rtp:prepend(render_root)
 vim.opt.rtp:prepend(straps_root)
 vim.opt.rtp:prepend(root)
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;"
   .. straps_root .. "/lua/?.lua;" .. straps_root .. "/lua/?/init.lua;" .. package.path
 
-local H = { root = root, straps_root = straps_root }
+local H = { root = root, straps_root = straps_root, render_root = render_root }
 
 local BOOT = [[
-  local straps_root, root, opts, columns = ...
+  local opts = ...
   vim.o.termguicolors = true
   vim.o.mouse = "a"
   vim.o.swapfile = false
-  vim.opt.rtp:prepend(straps_root)
-  vim.opt.rtp:prepend(root)
   vim.cmd("filetype plugin on")
   require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+  require("straps-render").setup()
   vim.cmd.runtime("plugin/straps.lua")
   vim.cmd.runtime("plugin/straps_eyecandy.lua")
   _G.sends, _G.holding = 0, {}
@@ -115,6 +120,8 @@ function H.child(opts, size, args)
   function child.session()
     child.lua([[vim.cmd("Straps") vim.cmd("only") _G.s = vim.api.nvim_get_current_buf()]])
     child.settle()
+    local mode = vim.rpcrequest(child.job, "nvim_get_mode")
+    assert(not mode.blocking, "opening a session blocked input in mode " .. mode.mode)
   end
 
   function child.transcript()
@@ -129,7 +136,8 @@ function H.child(opts, size, args)
     vim.fn.jobstop(child.job)
   end
 
-  if opts ~= false then child.lua(BOOT, straps_root, root, opts or {}) end
+  child.lua([[for _, path in ipairs({ ... }) do vim.opt.rtp:prepend(path) end]], render_root, straps_root, root)
+  if opts ~= false then child.lua(BOOT, opts or {}) end
   child.settle(250)
   return child
 end

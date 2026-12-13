@@ -24,17 +24,20 @@ describe("home", function()
   end)
   it("does not cover text already in the buffer", function()
     c = H.child(false)
-    c.lua([[vim.opt.rtp:prepend(...)]], H.straps_root)
-    c.lua([[vim.opt.rtp:prepend(...) vim.api.nvim_buf_set_lines(0, 0, -1, false, { "text" })
-      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false }) require("straps_eyecandy").setup({})]], H.root)
+    c.lua([[vim.api.nvim_buf_set_lines(0, 0, -1, false, { "text" })
+      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+      require("straps-render").setup()
+      require("straps_eyecandy").setup({})]])
     c.settle(250)
     assert.is_nil(c.find("Start a new chat"))
   end)
   it("does not open with piped input", function()
     local init = vim.fn.tempname() .. ".lua"
     vim.fn.writefile({
+      ("vim.opt.rtp:prepend(%q)"):format(H.render_root),
       ("vim.opt.rtp:prepend(%q) vim.opt.rtp:prepend(%q)"):format(H.straps_root, H.root),
       "require('straps').setup({ session_dir = vim.fn.tempname(), terminal_status = false })",
+      "require('straps-render').setup()",
       "require('straps_eyecandy').setup({})",
       "vim.defer_fn(function() vim.fn.writefile({ vim.api.nvim_buf_get_name(0) }, vim.env.OUT) vim.cmd('qa!') end, 800)",
     }, init)

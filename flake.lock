@@ -19,7 +19,8 @@
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "straps": "straps"
+        "straps": "straps",
+        "straps-render": "straps-render"
       }
     },
     "straps": {
@@ -40,6 +41,22 @@
       "original": {
         "type": "git",
         "url": "https://github.com/ducharmemp/straps"
+      }
+    },
+    "straps-render": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797111039,
+        "narHash": "sha256-yXDH6g3/GdUcdAMe30nBedkrh5pwz3OLWQs4zrcBCOE=",
+        "owner": "ducharmemp",
+        "repo": "straps-render.nvim",
+        "rev": "4ab4011ffc766c64b63eaf83303c688812a6c3b6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ducharmemp",
+        "repo": "straps-render.nvim",
+        "type": "github"
       }
     }
   },

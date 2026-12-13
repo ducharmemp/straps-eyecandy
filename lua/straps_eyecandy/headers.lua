@@ -6,16 +6,8 @@ local ticker = require("straps_eyecandy.ticker")
 local M = {}
 local api = vim.api
 local WIDTH, WIDEST = 52, 80
-local ns = api.nvim_create_namespace("straps_render")
 local records = {}
-local wrapped, watching
-
-M.SOURCE = [[return function(bufnr)
-  local result = require("straps.ui")._render(bufnr)
-  local ok, err = pcall(function() require("straps_eyecandy.headers").decorate(bufnr) end)
-  if not ok then vim.notify_once("straps: could not draw the headers: " .. tostring(err), vim.log.levels.WARN) end
-  return result
-end]]
+local registered, watching
 
 local roles = {
   StrapsRoleUser = { kind = "You", char = "━" },
@@ -24,12 +16,12 @@ local roles = {
   StrapsRoleNotice = { kind = "Notice", char = "┄" },
 }
 
-local function parts_of(chunks)
-  local role = chunks[2] and roles[chunks[2][2]]
+local function parts_of(info, chunks)
+  local role = roles[info.role.hl]
   if not role or #chunks < 3 then return end
   local suffix = ""
   for i = 3, #chunks - 1 do suffix = suffix .. chunks[i][1] end
-  local draft = suffix == " · draft"
+  local draft = info.kind == "draft"
   if draft then
     suffix = " type your message here" .. (config.values.keys and " · F2 menu" or "")
   elseif suffix ~= "" then
@@ -89,75 +81,91 @@ local function build(buf, entry, available)
   return merged
 end
 
-local function write(buf, id, mark, entry, available)
-  local chunks = build(buf, entry, available)
-  local details = mark[3]
-  entry.chunks = chunks
-  if vim.deep_equal(details.virt_text, chunks) then
-    return
-  end
-  api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], {
-    id = id, virt_text = chunks, virt_text_pos = details.virt_text_pos, hl_mode = details.hl_mode,
-  })
+local function disable(buf)
+  records[buf] = nil
 end
 
-function M.decorate(buf)
+local function header(info, chunks, handle)
+  local buf, row = info.buf, info.row
   if not config.values.headers then
-    records[buf] = nil
-    return
+    disable(buf)
+    return chunks
   end
-  local previous, record, available = records[buf] or {}, {}, room(buf)
-  local by_row = {}
-  if effects.enabled() then
-    for _, exchange in ipairs(effects.analyze(buf)) do
-      if exchange.header then by_row[exchange.header - 1] = exchange end
+  local tick = api.nvim_buf_get_changedtick(buf)
+  local record = records[buf]
+  if not record or record.tick ~= tick then
+    record = { tick = tick, entries = {} }
+    records[buf] = record
+  end
+  local entry = parts_of(info, chunks)
+  if not entry then
+    record.entries[row] = nil
+    return chunks
+  end
+  if entry.role.kind == "Cinch" and effects.enabled() then
+    if not record.exchanges then
+      local by_row = {}
+      for _, exchange in ipairs(effects.analyze(buf)) do
+        if exchange.header then by_row[exchange.header - 1] = exchange end
+      end
+      record.exchanges = by_row
     end
+    entry.exchange = record.exchanges[row]
   end
-  for _, mark in ipairs(api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true, type = "virt_text" })) do
-    local id, details = mark[1], mark[4]
-    local entry = details.virt_text and parts_of(details.virt_text)
-    if not entry and previous[id] and vim.deep_equal(previous[id].chunks, details.virt_text) then entry = previous[id] end
-    if entry then
-      entry.exchange = not entry.draft and entry.role.kind == "Cinch" and by_row[mark[2]] or nil
-      record[id] = entry
-      write(buf, id, { mark[2], mark[3], details }, entry, available)
-    end
+  chunks = build(buf, entry, (entry.draft or entry.exchange) and room(buf) or WIDTH)
+  if entry.draft or entry.exchange then
+    entry.handle = handle
+    record.entries[row] = entry
+  else
+    record.entries[row] = nil
   end
-  records[buf] = record
+  return chunks
 end
 
-local function advance(buf)
-  for _, entry in pairs(records[buf]) do
+local function current(buf)
+  local record = records[buf]
+  if not record then return end
+  if not api.nvim_buf_is_loaded(buf) or api.nvim_buf_get_changedtick(buf) ~= record.tick then
+    disable(buf)
+    return
+  end
+  return record.entries
+end
+
+local function advance(buf, entries)
+  for _, entry in pairs(entries) do
     if entry.exchange and entry.exchange.last then effects.advance(buf, entry.exchange) end
   end
 end
 
-function M.frame(buf, every)
-  if not records[buf] then return end
-  advance(buf)
-  local available = room(buf)
-  for id, entry in pairs(records[buf]) do
-    if entry.draft or entry.exchange and (every or entry.exchange.last) then
-      local mark = api.nvim_buf_get_extmark_by_id(buf, ns, id, { details = true })
-      if mark[3] and vim.deep_equal(mark[3].virt_text, entry.chunks) then write(buf, id, mark, entry, available) end
+local function redraw(entries, every)
+  local more = false
+  for row, entry in pairs(entries) do
+    if every or entry.draft or entry.exchange.last then
+      if not entry.handle:redraw() then
+        entries[row] = nil
+      elseif entries[row] and entries[row].smooth then
+        more = true
+      end
     end
   end
+  return more
+end
+
+function M.frame(buf, every)
+  local entries = current(buf)
+  if not entries then return end
+  session.within_frame(function()
+    advance(buf, entries)
+    redraw(entries, every)
+  end)
 end
 
 local function smooth_frames()
   local more = false
-  for buf, record in pairs(records) do
-    if effects.on_screen(buf) then
-      local available = room(buf)
-      for id, entry in pairs(record) do
-        local moving = entry.draft or entry.exchange and entry.exchange.last
-        local mark = moving and api.nvim_buf_get_extmark_by_id(buf, ns, id, { details = true })
-        if mark and mark[3] and vim.deep_equal(mark[3].virt_text, entry.chunks) then
-          write(buf, id, mark, entry, available)
-          more = more or entry.smooth
-        end
-      end
-    end
+  for buf in pairs(records) do
+    local entries = current(buf)
+    if entries and effects.on_screen(buf) then more = redraw(entries) or more end
   end
   return more
 end
@@ -180,13 +188,15 @@ local function watch_answers()
 end
 
 function M.frames(every)
-  for buf in pairs(records) do
-    if #vim.fn.win_findbuf(buf) > 0 then
-      M.frame(buf, every)
-    else
-      advance(buf)
+  session.within_frame(function()
+    for buf in pairs(records) do
+      local entries = current(buf)
+      if entries then
+        advance(buf, entries)
+        if #vim.fn.win_findbuf(buf) > 0 then redraw(entries, every) end
+      end
     end
-  end
+  end)
 end
 
 local function watch()
@@ -239,40 +249,22 @@ local function watch()
   wake_if_moving()
 end
 
-local function color_tools()
-  if wrapped then return end
-  local ui = require("straps.ui")
-  local core = ui._fold_summary
-  if type(core) ~= "function" then return end
-  wrapped = true
-  ui._fold_summary = function(...)
-    local chunks = core(...)
-    pcall(function()
-      local group = chunks[1][1] == "▸ " and highlights.tool(chunks[2][1])
-      if group then chunks[2][2] = group end
-    end)
-    return chunks
-  end
+local function fold(_, chunks)
+  local group = chunks[1][1] == "▸ " and chunks[2] and highlights.tool(chunks[2][1])
+  if group then chunks[2][2] = group end
+  return chunks
 end
 
 function M.status()
-  local entry = require("straps.registry").get("fn.render")
-  if entry and entry.source == M.SOURCE then return "active" end
-  if entry and not require("straps.registry").is_default("fn.render") then return "replaced" end
-  return "inactive"
+  return registered and config.values.headers and "active" or "inactive"
 end
 
 function M.setup()
-  color_tools()
-  watch()
-  if not config.values.headers then return end
-  local registry = require("straps.registry")
-  if M.status() == "inactive" then
-    local doc = "Core's transcript rendering with strap headers."
-    local spec = { name = "fn.render", kind = "fn", doc = doc, source = M.SOURCE }
-    local ok = pcall(registry.define, spec, { scope = "global" })
-    if not ok then vim.notify("straps: headers stay as they were", vim.log.levels.WARN) end
+  if not registered then
+    require("straps-render").register("eyecandy", { header = header, fold = fold, disable = disable })
+    registered = true
   end
+  watch()
 end
 
 return M

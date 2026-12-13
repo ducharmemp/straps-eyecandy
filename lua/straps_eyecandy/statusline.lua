@@ -107,7 +107,7 @@ local function right_parts(buf)
   local info = ui.session_info(buf)
   local percent = info and info.context_pct
   if percent then
-    local group = percent >= 85 and "StrapsEyecandyGaugeFull" or percent >= 60 and "StrapsEyecandyGaugeWarn" or "StrapsEyecandyGaugeOk"
+    local group = "StrapsEyecandyGauge" .. session.gauge_level(percent)
     local filled = math.max(0, math.min(10, math.floor(percent / 10)))
     parts[#parts + 1] = { text = ("═"):rep(filled) .. "╸" .. (" "):rep(10 - filled) .. " " .. percent .. "% context",
       group = group, rank = 6, gap = 1 }
@@ -160,6 +160,8 @@ function M.render()
     if not win or not api.nvim_win_is_valid(win) then win = api.nvim_get_current_win() end
     local buf = api.nvim_win_get_buf(win)
     if not session.is(buf) then return "" end
+    pcall(require("straps_eyecandy.timeline").sample, buf)
+    pcall(session.name, buf)
     local width = vim.o.laststatus == 3 and vim.o.columns or api.nvim_win_get_width(win)
     return M.build(buf, width, win == (tonumber(vim.g.actual_curwin) or api.nvim_get_current_win()))
   end)
@@ -189,6 +191,7 @@ function M.reconcile()
 end
 
 function M.progress(buf, ev)
+  if config.values.deck then pcall(require("straps_eyecandy.timeline").event, buf, ev) end
   return require("straps.ui").progress(buf, ev, { inline = function()
     shown[buf] = nil
     if #vim.fn.win_findbuf(buf) == 0 then return true end

@@ -176,7 +176,7 @@ describe("ratchet", function()
     end)
     require("straps.state").append(_G.s, "user", nil, "again")
     require("straps.loop").running = function() return true end
-    require("straps_eyecandy.headers").decorate(_G.s)]])
+    require("straps.ui").apply_render(_G.s)]])
     assert.are.equal(first, cinch().text)
   end)
 end)
@@ -723,9 +723,34 @@ describe("limits", function()
     turn()
     c.lua([=[local state = require("straps.state")
       for _, id in ipairs({ 1, "a", vim.NIL }) do state.append(_G.s, "tool_use", { id = id, name = "bash" }, "{}") end
-      require("straps_eyecandy.headers").decorate(_G.s)]=])
+      require("straps.ui").apply_render(_G.s)]=])
     c.settle(200)
     assert(cinch())
+  end)
+  it("a frame checks each chat for a permission wait once, however often its effects ask", function()
+    start("stitches")
+    turn({ "a1", "bash" })
+    local out = c.lua([=[
+      for i = 1, 20 do
+        vim.cmd("tabnew") vim.cmd("Straps") vim.b.straps_parent = _G.s vim.cmd("tabclose")
+      end
+      local attention = require("straps.attention")
+      local wait = attention.permission_wait
+      local calls = 0
+      attention.permission_wait = function() calls = calls + 1 return false end
+      local effects = require("straps_eyecandy.effects")
+      local step = effects.advance
+      local session = require("straps_eyecandy.session")
+      local framed = 0
+      effects.advance = function(buf, ...) framed = framed + 1 for _ = 1, 3 do session.needs_permission(buf) end return step(buf, ...) end
+      require("straps_eyecandy.headers").frame(_G.s)
+      effects.advance = step
+      attention.permission_wait = wait
+      return { calls = calls, framed = framed, value = session.within_frame(function() return 42 end) }
+    ]=])
+    assert(out.framed > 0)
+    assert(out.calls <= 30, tostring(out.calls))
+    assert.are.equal(42, out.value)
   end)
   it("a frame redraws only the newest Cinch header and the draft", function()
     start("stitches")
