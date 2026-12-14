@@ -47,20 +47,20 @@ function M.check()
       health.ok("the tabline is active")
     end
   end
-  if values.deck then
+  if values.tree then
     if type(require("straps.ui").progress_info) ~= "function" then
-      health.warn("this straps has no ui.progress_info, so the deck timeline records nothing", "Update straps.")
+      health.warn("this straps has no ui.progress_info, so the tree tab's timeline records nothing", "Update straps.")
     elseif not require("straps.registry").get("hook.on_progress") then
-      health.warn("hook.on_progress is removed, so the deck timeline records nothing")
+      health.warn("hook.on_progress is removed, so the tree tab's timeline records nothing")
     elseif require("straps.registry").get("hook.on_progress").source == require("straps_eyecandy.statusline").SOURCE then
-      health.ok("the deck timeline receives run progress")
+      health.ok("the tree tab's timeline receives run progress")
     else
-      health.warn("hook.on_progress is redefined, so the deck timeline records only what your hook forwards",
+      health.warn("hook.on_progress is redefined, so the tree tab's timeline records only what your hook forwards",
         "Forward events to require('straps_eyecandy.statusline').progress(ctx.bufnr, ev) in your hook.")
     end
-    for tab, d in pairs(require("straps_eyecandy.deck").all()) do
+    for tab, d in pairs(require("straps_eyecandy.tree").all()) do
       if d.error and vim.api.nvim_tabpage_is_valid(tab) then
-        health.warn(("the deck in tab %d failed to lay out: %s"):format(vim.api.nvim_tabpage_get_number(tab), d.error))
+        health.warn(("tab %d: the tree tab failed to lay out: %s"):format(vim.api.nvim_tabpage_get_number(tab), d.error))
       end
     end
   end

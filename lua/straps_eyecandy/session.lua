@@ -188,8 +188,8 @@ end
 local function renamed(buf)
   vim.schedule(function()
     pcall(vim.cmd, "redrawtabline")
-    local deck = package.loaded["straps_eyecandy.deck"]
-    if deck and deck.renamed then pcall(deck.renamed, buf) end
+    local tree = package.loaded["straps_eyecandy.tree"]
+    if tree and tree.renamed then pcall(tree.renamed, buf) end
   end)
 end
 

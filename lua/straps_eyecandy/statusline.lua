@@ -191,7 +191,7 @@ function M.reconcile()
 end
 
 function M.progress(buf, ev)
-  if config.values.deck then pcall(require("straps_eyecandy.timeline").event, buf, ev) end
+  if config.values.tree then pcall(require("straps_eyecandy.timeline").event, buf, ev) end
   return require("straps.ui").progress(buf, ev, { inline = function()
     shown[buf] = nil
     if #vim.fn.win_findbuf(buf) == 0 then return true end

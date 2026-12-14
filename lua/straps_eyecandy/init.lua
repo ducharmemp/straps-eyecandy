@@ -21,8 +21,8 @@ function M.setup(opts)
   require("straps_eyecandy.headers").setup()
   require("straps_eyecandy.statusline").setup()
   local values = require("straps_eyecandy.config").values
-  local deck = require("straps_eyecandy.deck")
-  if values.deck then deck.setup() else deck.teardown() end
+  local tree = require("straps_eyecandy.tree")
+  if values.tree then tree.setup() else tree.teardown() end
   require("straps_eyecandy.session").watch_renames()
   require("straps_eyecandy.tabline").setup(values.tabline)
   require("straps_eyecandy.agents").setup(values.agents)

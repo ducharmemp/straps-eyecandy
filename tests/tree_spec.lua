@@ -17,9 +17,9 @@ local PRELUDE = [[
     require("straps.state").append(buf, "user", nil, "go")
     require("straps.provenance").start(buf)
   end
-  _G.deck = function() return require("straps_eyecandy.deck").get() end
+  _G.tree = function() return require("straps_eyecandy.tree").get() end
   _G.layout = function()
-    local d = _G.deck()
+    local d = _G.tree()
     local out = { panes = {}, root = vim.api.nvim_win_get_height(d.root_win), root_width = vim.api.nvim_win_get_width(d.root_win),
       timeline = d.timeline_win and vim.api.nvim_win_is_valid(d.timeline_win) and vim.api.nvim_win_get_height(d.timeline_win), hidden =
         d.hidden, wins = #vim.api.nvim_tabpage_list_wins(0),
@@ -48,7 +48,7 @@ local function start(size, count, opts)
 end
 
 local function open()
-  c.lua([[vim.cmd("StrapsDeck")]])
+  c.lua([[vim.cmd("StrapsTree")]])
   c.settle(300)
   return c.lua([[return _G.layout()]])
 end
@@ -59,7 +59,7 @@ local function heights(layout)
   return out
 end
 
-describe("deck layout", function()
+describe("tree tab layout", function()
   after_each(function() c.stop() end)
 
   it("walks the session tree a fixed number of times per pass however many running children lack a pane", function()
@@ -69,11 +69,11 @@ describe("deck layout", function()
       for _, kid in ipairs(_G.kids) do _G.run(kid) end
       vim.wait(100)
       local session = require("straps_eyecandy.session")
-      local tree = session.tree
+      local walk = session.tree
       local count = 0
-      session.tree = function(...) count = count + 1 return tree(...) end
-      require("straps_eyecandy.deck").pass(_G.deck())
-      session.tree = tree
+      session.tree = function(...) count = count + 1 return walk(...) end
+      require("straps_eyecandy.tree").pass(_G.tree())
+      session.tree = walk
       return count
     ]])
     assert(calls < 15, tostring(calls))
@@ -84,7 +84,7 @@ describe("deck layout", function()
     local said = c.lua([[
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return said
     ]])
     assert.is_nil(said)
@@ -94,7 +94,7 @@ describe("deck layout", function()
     start({ 80, 40 }, 3)
     open()
     local order = c.lua([[
-      local d, out = _G.deck(), {}
+      local d, out = _G.tree(), {}
       local rows = {}
       for _, slot in ipairs(d.slots) do rows[#rows + 1] = { slot.buf, vim.api.nvim_win_get_position(slot.win)[1] } end
       table.sort(rows, function(a, b) return a[2] < b[2] end)
@@ -105,11 +105,11 @@ describe("deck layout", function()
     assert.are.same(order.kids, order.out)
   end)
 
-  it("keeps the cursor in the chat when a pane opens or swaps while the deck tab is in the background", function()
+  it("keeps the cursor in the chat when a pane opens or swaps while the tree tab is in the background", function()
     start({ 80, 24 }, 4)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_set_current_win(d.root_win)
       vim.cmd("tabnext 1")
       _G.run(_G.kids[4])
@@ -129,7 +129,7 @@ describe("deck layout", function()
     assert.are.equal(6, layout.timeline)
     assert.are.equal(77, layout.root_width)
     local order = c.lua([[
-      local d, out = _G.deck(), {}
+      local d, out = _G.tree(), {}
       local rows = {}
       for _, slot in ipairs(d.slots) do rows[#rows + 1] = { slot.buf, vim.api.nvim_win_get_position(slot.win)[1] } end
       table.sort(rows, function(a, b) return a[2] < b[2] end)
@@ -163,13 +163,13 @@ describe("deck layout", function()
     assert.are.equal(9, layout.root)
     c.lua([[vim.cmd("doautocmd VimResized")]])
     c.settle(200)
-    local count = c.lua([[      return #vim.tbl_filter(function(line) return line:find("the deck needs more room", 1, true) end,
+    local count = c.lua([[      return #vim.tbl_filter(function(line) return line:find("the tree tab needs more room", 1, true) end,
       vim.split(vim.fn.execute("messages"), "\n"))
     ]])
     assert.are.equal(1, count)
   end)
 
-  it("sets the root width when the first pane opens after the deck opened", function()
+  it("sets the root width when the first pane opens after the tree tab opened", function()
     start({ 140, 40 }, 0)
     open()
     c.lua([[_G.run(_G.child())]])
@@ -177,11 +177,11 @@ describe("deck layout", function()
     assert.are.equal(77, c.lua([[return _G.layout()]]).root_width)
   end)
 
-  it("keeps core's fold fill character in deck windows", function()
+  it("keeps core's fold fill character in tree tab windows", function()
     start({ 140, 40 }, 1)
     c.lua([[vim.wo.fillchars = "fold: "]])
     open()
-    local value = c.lua([[return vim.wo[_G.deck().root_win].fillchars]])
+    local value = c.lua([[return vim.wo[_G.tree().root_win].fillchars]])
     assert.truthy(value:find("fold: ", 1, true), value)
     assert.truthy(value:find("vert:┃", 1, true), value)
   end)
@@ -200,7 +200,7 @@ describe("deck layout", function()
   end)
 end)
 
-describe("deck and other windows", function()
+describe("tree tab and other windows", function()
   after_each(function() c.stop() end)
 
   it("changes no height and opens no pane while a window core opened is in the tab", function()
@@ -247,7 +247,7 @@ describe("deck and other windows", function()
     local layout = open()
     local mine = c.lua([[
       local win
-      for _, slot in ipairs(_G.deck().slots) do if slot.buf ~= _G.kids[1] then win = slot.win end end
+      for _, slot in ipairs(_G.tree().slots) do if slot.buf ~= _G.kids[1] then win = slot.win end end
       vim.api.nvim_win_call(win, function() vim.cmd("enew") end)
       _G.mine_buf = vim.api.nvim_win_get_buf(win)
       return win
@@ -286,7 +286,7 @@ describe("deck and other windows", function()
   end)
 end)
 
-describe("deck panes", function()
+describe("tree tab panes", function()
   after_each(function() c.stop() end)
 
   it("counts the pane you are in toward the cap", function()
@@ -338,7 +338,7 @@ describe("deck panes", function()
   it("gives the timeline's rows to new panes when you close it", function()
     start({ 80, 24 }, 4)
     open()
-    c.lua([[vim.api.nvim_win_close(_G.deck().timeline_win, false)]])
+    c.lua([[vim.api.nvim_win_close(_G.tree().timeline_win, false)]])
     c.settle(300)
     assert(#c.lua([[return _G.layout()]]).panes > 2, "panes did not grow")
   end)
@@ -348,16 +348,16 @@ describe("deck panes", function()
     assert.are.equal("stacked", open().layout)
   end)
 
-  it("keeps working when you open another buffer in the timeline window, and :StrapsDeck brings the timeline back", function()
+  it("keeps working when you open another buffer in the timeline window, and :StrapsTree brings the timeline back", function()
     start({ 140, 40 }, 1)
     open()
-    c.lua([[vim.api.nvim_set_current_win(_G.deck().timeline_win) vim.cmd("enew") _G.run(_G.kids[1])]])
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().timeline_win) vim.cmd("enew") _G.run(_G.kids[1])]])
     c.settle(400)
     assert.is_false(c.lua([[return vim.api.nvim_get_mode().blocking]]))
-    assert.is_nil(c.lua([[return _G.deck().error]]))
-    c.lua([[vim.cmd("wincmd t") vim.cmd("StrapsDeck")]])
+    assert.is_nil(c.lua([[return _G.tree().error]]))
+    c.lua([[vim.cmd("wincmd t") vim.cmd("StrapsTree")]])
     c.settle(200)
-    local name = c.lua([[local d = _G.deck() return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(d.timeline_win))]])
+    local name = c.lua([[local d = _G.tree() return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(d.timeline_win))]])
     assert.truthy(name:find("timeline", 1, true), name)
   end)
 
@@ -423,7 +423,7 @@ describe("deck panes", function()
       }, false)]])
     local layout = open()
     local sizes = c.lua([[
-      local d, out = _G.deck(), {}
+      local d, out = _G.tree(), {}
       out[#out + 1] = vim.fn.getloclist(d.timeline_win, { size = 1 }).size
       for _, slot in ipairs(d.slots) do out[#out + 1] = vim.fn.getloclist(slot.win, { size = 1 }).size end
       out[#out + 1] = vim.fn.getloclist(d.root_win, { size = 1 }).size
@@ -436,7 +436,7 @@ describe("deck panes", function()
   it("closes the panes instead of squeezing them when the editor gets too narrow for two columns", function()
     start({ 140, 40 }, 2)
     open()
-    local narrow = c.lua([[return 2 * (require("straps_eyecandy.deck").ROOT_MIN + vim.fn.getwininfo(_G.deck().root_win)[1].textoff) + 3]])
+    local narrow = c.lua([[return 2 * (require("straps_eyecandy.tree").ROOT_MIN + vim.fn.getwininfo(_G.tree().root_win)[1].textoff) + 3]])
     vim.rpcrequest(c.job, "nvim_ui_try_resize", narrow, 40)
     c.settle(300)
     local layout = c.lua([[return _G.layout()]])
@@ -459,11 +459,11 @@ describe("deck panes", function()
       local timeline = require("straps_eyecandy.timeline")
       local draw = timeline.draw
       timeline.draw = function() error("boom") end
-      require("straps_eyecandy.deck").pass(_G.deck())
-      local failed = _G.deck().error ~= nil
+      require("straps_eyecandy.tree").pass(_G.tree())
+      local failed = _G.tree().error ~= nil
       timeline.draw = draw
-      require("straps_eyecandy.deck").pass(_G.deck())
-      return { failed, _G.deck().error == nil }
+      require("straps_eyecandy.tree").pass(_G.tree())
+      return { failed, _G.tree().error == nil }
     ]])
     assert.are.same({ true, true }, out)
   end)
@@ -472,11 +472,11 @@ describe("deck panes", function()
     start({ 80, 24 }, 4)
     local layout = open()
     c.lua([[
-      local deck = require("straps_eyecandy.deck")
-      deck.RETRY_MS = 1500
+      local tree = require("straps_eyecandy.tree")
+      tree.RETRY_MS = 1500
       _G.passes = 0
-      local pass = deck.pass
-      deck.pass = function(...) _G.passes = _G.passes + 1 return pass(...) end
+      local pass = tree.pass
+      tree.pass = function(...) _G.passes = _G.passes + 1 return pass(...) end
       for _, kid in ipairs(_G.kids) do if #vim.fn.win_findbuf(kid) == 0 then _G.target = kid end end
       local timeline = require("straps_eyecandy.timeline")
       _G.draw = timeline.draw
@@ -486,20 +486,20 @@ describe("deck panes", function()
       attention.permission_wait = function(b) return b == _G.target or original(b) end
     ]], layout.panes[1].win)
     c.settle(1200)
-    assert.truthy(c.lua([[return _G.deck().error]]))
+    assert.truthy(c.lua([[return _G.tree().error]]))
     assert(c.lua([[return _G.passes]]) <= 2, c.lua([[return _G.passes]]) .. " passes")
     c.lua([[require("straps_eyecandy.timeline").draw = _G.draw]])
     c.settle(1500)
-    assert.is_nil(c.lua([[return _G.deck().error]]))
+    assert.is_nil(c.lua([[return _G.tree().error]]))
   end)
 
   it("stops resizing the root window when it shows your own file", function()
     start({ 80, 30 }, 2)
     open()
-    c.lua([[vim.api.nvim_set_current_win(_G.deck().root_win) vim.cmd("enew") vim.cmd("resize 5")]])
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().root_win) vim.cmd("enew") vim.cmd("resize 5")]])
     c.lua([[_G.run(_G.kids[1])]])
     c.settle(400)
-    assert.are.equal(5, c.lua([[return vim.api.nvim_win_get_height(_G.deck().root_win)]]))
+    assert.are.equal(5, c.lua([[return vim.api.nvim_win_get_height(_G.tree().root_win)]]))
   end)
 
   it("sets stacked heights in one pass after the screen grows and shrinks back", function()
@@ -560,13 +560,13 @@ describe("deck panes", function()
     c.lua([[vim.api.nvim_set_current_win(...)]], layout.panes[1].win)
     vim.rpcrequest(c.job, "nvim_ui_try_resize", 85, 40)
     c.settle(400)
-    local width = c.lua([[return vim.api.nvim_win_get_width(_G.deck().root_win)]])
+    local width = c.lua([[return vim.api.nvim_win_get_width(_G.tree().root_win)]])
     assert(width >= 42, "root width " .. width)
     local pane = c.lua([[return vim.api.nvim_win_get_width(...)]], layout.panes[1].win)
     assert(pane >= 20, "pane width " .. pane)
   end)
 
-  it("lays the deck out again when you enter its tab after a resize in another tab", function()
+  it("lays the tree tab out again when you enter its tab after a resize in another tab", function()
     start({ 80, 30 }, 4)
     open()
     c.lua([[vim.cmd("tabnext 1")]])
@@ -580,7 +580,7 @@ describe("deck panes", function()
     for _, pane in ipairs(layout.panes) do assert.are.equal(2, pane.height) end
   end)
 
-  it("says to leave the command-line window when :StrapsDeck runs there", function()
+  it("says to leave the command-line window when :StrapsTree runs there", function()
     start({ 140, 40 }, 1)
     open()
     vim.rpcrequest(c.job, "nvim_input", "q:")
@@ -588,7 +588,7 @@ describe("deck panes", function()
     local said = c.lua([[
       local said
       vim.notify = function(text) said = text end
-      local ok, err = pcall(require("straps_eyecandy.deck").open, _G.s)
+      local ok, err = pcall(require("straps_eyecandy.tree").open, _G.s)
       return ok and said or tostring(err)
     ]])
     vim.rpcrequest(c.job, "nvim_input", "<C-c><C-c>")
@@ -614,7 +614,7 @@ describe("deck panes", function()
     c.settle(900)
     assert.are.equal("", c.lua([[return vim.fn.getcmdwintype()]]))
     assert.are.equal(1, c.lua([[return #vim.fn.win_findbuf(_G.target)]]))
-    assert.is_nil(c.lua([[return _G.deck().error]]))
+    assert.is_nil(c.lua([[return _G.tree().error]]))
     assert.is_nil(c.lua([[return vim.fn.execute("messages"):find("layout failed", 1, true)]]))
   end)
 
@@ -646,16 +646,16 @@ describe("deck panes", function()
       _G.kid = vim.api.nvim_win_get_buf(win)
       vim.api.nvim_set_current_win(win)
       vim.cmd("enew")
-      require("straps_eyecandy.deck").pass(_G.deck())
+      require("straps_eyecandy.tree").pass(_G.tree())
       vim.cmd("buffer " .. _G.kid)
       vim.cmd("wincmd t")
     ]], win)
     vim.rpcrequest(c.job, "nvim_ui_try_resize", 80, 40)
     c.settle(400)
-    assert(#c.lua([[return _G.layout()]]).panes > 2, "the deck stopped opening panes")
+    assert(#c.lua([[return _G.layout()]]).panes > 2, "the tree stopped opening panes")
   end)
 
-  it("keeps your pane size when a chat outside the tree runs or you switch tabs and back", function()
+  it("keeps your pane size when a chat outside the tree tab runs or you switch tabs and back", function()
     start({ 140, 40 }, 2)
     local layout = open()
     local win = layout.panes[1].win
@@ -674,7 +674,7 @@ describe("deck panes", function()
     local kid = layout.panes[1].buf
     c.lua([[vim.api.nvim_set_current_win(...) vim.cmd("enew") vim.cmd("close")]], layout.panes[1].win)
     c.settle(300)
-    assert.is_nil(c.lua([[return _G.deck().closed[...] ]], kid))
+    assert.is_nil(c.lua([[return _G.tree().closed[...] ]], kid))
   end)
 
   it("leaves your own D mapping in the agents list alone", function()
@@ -683,24 +683,24 @@ describe("deck panes", function()
       vim.cmd("StrapsAgents")
       vim.keymap.set("n", "D", "<Nop>", { buffer = 0, desc = "mine" })
       vim.cmd("doautocmd BufEnter")
-      require("straps_eyecandy.deck").teardown()
+      require("straps_eyecandy.tree").teardown()
       return vim.fn.maparg("D", "n", false, true).desc
     ]])
     assert.are.equal("mine", lhs)
   end)
 
-  it("forgets a deck whose tab closed without autocommands", function()
+  it("forgets a tree tab whose tab closed without autocommands", function()
     start({ 100, 30 }, 1)
     open()
     c.lua([[vim.cmd("noautocmd tabclose")]])
     c.settle(800)
-    assert.is_nil(c.lua([[return next(require("straps_eyecandy.deck").all())]]))
+    assert.is_nil(c.lua([[return next(require("straps_eyecandy.tree").all())]]))
   end)
 
   it("gives the last pane its own row count with laststatus=0 and the timeline closed", function()
     start({ 80, 30 }, 4)
     open()
-    c.lua([[vim.o.laststatus = 0 vim.api.nvim_win_close(_G.deck().timeline_win, false)]])
+    c.lua([[vim.o.laststatus = 0 vim.api.nvim_win_close(_G.tree().timeline_win, false)]])
     c.settle(300)
     for _, pane in ipairs(c.lua([[return _G.layout()]]).panes) do assert.are.equal(2, pane.height) end
   end)
@@ -712,7 +712,7 @@ describe("deck panes", function()
       _G.loads = 0
       local load = straps.load_project_registry
       straps.load_project_registry = function(...) _G.loads = _G.loads + 1 return load(...) end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       _G.run(_G.kids[1])
       return true
     ]])
@@ -726,30 +726,30 @@ describe("deck panes", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
       vim.o.ambiwidth = "double"
-      local ok, err = pcall(vim.cmd, "StrapsDeck")
-      local d = require("straps_eyecandy.deck").get()
-      return { ok = ok, err = err and tostring(err), deck = d ~= nil, fill = d and vim.wo[d.root_win].fillchars }
+      local ok, err = pcall(vim.cmd, "StrapsTree")
+      local d = require("straps_eyecandy.tree").get()
+      return { ok = ok, err = err and tostring(err), tree = d ~= nil, fill = d and vim.wo[d.root_win].fillchars }
     ]])
     assert.is_true(out.ok, out.err)
-    assert.is_true(out.deck)
+    assert.is_true(out.tree)
     assert.is_nil(out.fill:find("┃", 1, true), out.fill)
   end)
 
-  it("closes the new tab and reports the error when the deck cannot open", function()
+  it("closes the new tab and reports the error when the tree tab cannot open", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
       local ui = require("straps.ui")
       local show = ui.show_session
       ui.show_session = function() error("boom") end
-      local ok = pcall(vim.cmd, "StrapsDeck")
+      local ok = pcall(vim.cmd, "StrapsTree")
       ui.show_session = show
-      return { ok = ok, tabs = #vim.api.nvim_list_tabpages(), deck = next(require("straps_eyecandy.deck").all()) ~= nil, msg =
+      return { ok = ok, tabs = #vim.api.nvim_list_tabpages(), tree = next(require("straps_eyecandy.tree").all()) ~= nil, msg =
         vim.fn.execute("messages") }
     ]])
     assert.is_true(out.ok)
     assert.are.equal(1, out.tabs)
-    assert.is_false(out.deck)
-    assert.truthy(out.msg:find("the deck could not open: boom", 1, true), out.msg)
+    assert.is_false(out.tree)
+    assert.truthy(out.msg:find("the tree tab could not open: boom", 1, true), out.msg)
   end)
 
   it("reports a TabNew autocommand error and leaves no extra tab", function()
@@ -758,7 +758,7 @@ describe("deck panes", function()
       vim.api.nvim_create_autocmd("TabNew", { once = true, callback = function() error("tabnew boom") end })
       local said
       vim.notify = function(text) said = text end
-      local ok = pcall(vim.cmd, "StrapsDeck")
+      local ok = pcall(vim.cmd, "StrapsTree")
       return { ok = ok, tabs = #vim.api.nvim_list_tabpages(), said = said }
     ]])
     assert.is_true(out.ok)
@@ -766,18 +766,18 @@ describe("deck panes", function()
     assert.truthy(out.said and out.said:find("could not open: tabnew boom", 1, true), tostring(out.said))
   end)
 
-  it("opens a new deck when the old deck's chat window shows a file you opened", function()
+  it("opens a new tree tab when the old tree tab's chat window shows a file you opened", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local file = vim.fn.tempname()
       vim.api.nvim_set_current_win(d.root_win)
       vim.cmd("edit " .. file)
       vim.cmd("tabnew")
       vim.api.nvim_set_current_buf(_G.s)
-      vim.cmd("StrapsDeck")
-      local now = require("straps_eyecandy.deck").get()
+      vim.cmd("StrapsTree")
+      local now = require("straps_eyecandy.tree").get()
       local shown = false
       for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do shown = shown or vim.api.nvim_win_get_buf(w) == _G.s end
       return { new = now ~= nil and now ~= d, shown = shown, kept = vim.api.nvim_win_get_buf(d.root_win) ~= _G.s }
@@ -785,17 +785,17 @@ describe("deck panes", function()
     assert.are.same({ new = true, shown = true, kept = true }, out)
   end)
 
-  it("keeps the deck and warns when a FileType autocommand fails on first open", function()
+  it("keeps the tree tab and warns when a FileType autocommand fails on first open", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
-      vim.api.nvim_create_autocmd("FileType", { pattern = "strapsdeck", once = true, callback = function() error("ft boom") end })
+      vim.api.nvim_create_autocmd("FileType", { pattern = "strapstimeline", once = true, callback = function() error("ft boom") end })
       local said = {}
       vim.notify = function(text) said[#said + 1] = text end
-      vim.cmd("StrapsDeck")
-      local d = require("straps_eyecandy.deck").get()
-      return { deck = d ~= nil, timeline = d ~= nil and d.timeline_win ~= nil and vim.api.nvim_win_is_valid(d.timeline_win), said = table.concat(said, "|") }
+      vim.cmd("StrapsTree")
+      local d = require("straps_eyecandy.tree").get()
+      return { tree = d ~= nil, timeline = d ~= nil and d.timeline_win ~= nil and vim.api.nvim_win_is_valid(d.timeline_win), said = table.concat(said, "|") }
     ]])
-    assert.is_true(out.deck)
+    assert.is_true(out.tree)
     assert.is_true(out.timeline)
     assert.truthy(out.said:find("ft boom", 1, true), out.said)
   end)
@@ -807,7 +807,7 @@ describe("deck panes", function()
       vim.api.nvim_create_autocmd("TabNewEntered", { once = true, callback = function() vim.cmd("tabprevious") end })
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return { mine = vim.api.nvim_tabpage_is_valid(mine), tabs = #vim.api.nvim_list_tabpages(), said = said }
     ]])
     assert.is_true(out.mine)
@@ -819,21 +819,21 @@ describe("deck panes", function()
     start({ 140, 40 }, 1)
     open()
     local said = c.lua([[
-      vim.api.nvim_win_close(_G.deck().timeline_win, true)
-      vim.api.nvim_create_autocmd("FileType", { pattern = "strapsdeck", once = true, callback = function() error("ft boom") end })
+      vim.api.nvim_win_close(_G.tree().timeline_win, true)
+      vim.api.nvim_create_autocmd("FileType", { pattern = "strapstimeline", once = true, callback = function() error("ft boom") end })
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return said
     ]])
     assert.truthy(said and said:find("ft boom", 1, true), tostring(said))
   end)
 
-  it("keeps a tab you moved the timeline to with <C-w>T when the deck ends", function()
+  it("keeps a tab you moved the timeline to with <C-w>T when the tree tab ends", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_set_current_win(d.timeline_win)
       vim.cmd("wincmd T")
       local moved = vim.api.nvim_get_current_tabpage()
@@ -851,7 +851,7 @@ describe("deck panes", function()
         vim.cmd("topleft 30vnew") vim.bo.buftype = "nofile" vim.bo.bufhidden = "hide" _G.side = vim.api.nvim_get_current_buf()
       end })
       vim.notify = function() end
-      pcall(vim.cmd, "StrapsDeck")
+      pcall(vim.cmd, "StrapsTree")
       return { side = vim.api.nvim_buf_is_valid(_G.side), shown = vim.fn.bufwinid(_G.side) ~= -1 and vim.api.nvim_win_get_buf(vim.fn.bufwinid(_G.side)) == _G.side }
     ]])
     assert.are.same({ side = true, shown = true }, out)
@@ -864,9 +864,9 @@ describe("deck panes", function()
         local target = _G.kids[2]
         vim.api.nvim_create_autocmd("BufWinEnter", { once = true, buffer = target, callback = function() error("bwe boom") end })
         vim.notify = function() end
-        vim.cmd("StrapsDeck")
+        vim.cmd("StrapsTree")
         vim.wait(800)
-        local d = require("straps_eyecandy.deck").get()
+        local d = require("straps_eyecandy.tree").get()
         local out = { layout = d.layout }
         for _, slot in ipairs(d.slots) do
           out[slot.buf == target and "target" or "other"] = { fillchars = vim.wo[slot.win].fillchars, fix = vim.wo[slot.win].winfixheight }
@@ -878,31 +878,31 @@ describe("deck panes", function()
     end)
   end
 
-  it("forgets the deck without an error when an API call moves the chat window to another tab", function()
+  it("forgets the tree tab without an error when an API call moves the chat window to another tab", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local errors = {}
       local notify = vim.notify
       vim.notify = function(m) errors[#errors + 1] = m end
       local first = vim.api.nvim_list_tabpages()[1]
       vim.api.nvim_win_set_config(d.root_win, { split = "right", win = vim.api.nvim_tabpage_get_win(first) })
       vim.wait(800)
-      local early = next(require("straps_eyecandy.deck").all()) == nil
+      local early = next(require("straps_eyecandy.tree").all()) == nil
       vim.cmd("tabclose " .. vim.api.nvim_tabpage_get_number(d.tab))
       vim.wait(800)
       vim.notify = notify
-      return { early = early, decks = next(require("straps_eyecandy.deck").all()) == nil, errmsg = vim.v.errmsg, errors = errors }
+      return { early = early, trees = next(require("straps_eyecandy.tree").all()) == nil, errmsg = vim.v.errmsg, errors = errors }
     ]])
-    assert.are.same({ early = true, decks = true, errmsg = "", errors = {} }, out)
+    assert.are.same({ early = true, trees = true, errmsg = "", errors = {} }, out)
   end)
 
-  it("lets go of a pane that an API call moves to another tab and opens new panes in the deck tab", function()
+  it("lets go of a pane that an API call moves to another tab and opens new panes in the tree tab", function()
     start({ 140, 40 }, 3)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local pane = d.slots[1].win
       local first = vim.api.nvim_list_tabpages()[1]
       vim.api.nvim_win_set_config(pane, { split = "right", win = vim.api.nvim_tabpage_get_win(first) })
@@ -918,59 +918,59 @@ describe("deck panes", function()
     assert.are.same({ where = { true }, tracked = false, fix = false }, out)
   end)
 
-  it("reopens the timeline in the deck tab after an API call moves it to another tab", function()
+  it("reopens the timeline in the tree tab after an API call moves it to another tab", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local moved = d.timeline_win
       local first = vim.api.nvim_list_tabpages()[1]
       vim.api.nvim_win_set_config(moved, { split = "right", win = vim.api.nvim_tabpage_get_win(first) })
       vim.wait(300)
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.wait(300)
       return { tab = vim.api.nvim_win_get_tabpage(d.timeline_win) == d.tab, new = d.timeline_win ~= moved }
     ]])
     assert.are.same({ tab = true, new = true }, out)
   end)
 
-  it("opens a new deck when :StrapsDeck runs right after an API call moves the chat window away", function()
+  it("opens a new tree tab when :StrapsTree runs right after an API call moves the chat window away", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local first = vim.api.nvim_list_tabpages()[1]
       vim.api.nvim_win_set_config(d.root_win, { split = "right", win = vim.api.nvim_tabpage_get_win(first) })
       vim.cmd("tabnext 1")
       vim.api.nvim_set_current_win(d.root_win)
-      vim.cmd("StrapsDeck")
-      local now = require("straps_eyecandy.deck").get()
-      return { deck = now ~= nil and now ~= d, current = now ~= nil and now.tab == vim.api.nvim_get_current_tabpage() }
+      vim.cmd("StrapsTree")
+      local now = require("straps_eyecandy.tree").get()
+      return { tree = now ~= nil and now ~= d, current = now ~= nil and now.tab == vim.api.nvim_get_current_tabpage() }
     ]])
-    assert.are.same({ deck = true, current = true }, out)
+    assert.are.same({ tree = true, current = true }, out)
   end)
 
-  it("stops the deck timer when the deck is forgotten while it opens", function()
+  it("stops the tree tab timer when the tree tab is forgotten while it opens", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
       local timers = {}
       local new = vim.uv.new_timer
       vim.uv.new_timer = function() local t = new() timers[#timers + 1] = t return t end
-      vim.api.nvim_create_autocmd("FileType", { pattern = "strapsdeck", once = true, callback = function()
+      vim.api.nvim_create_autocmd("FileType", { pattern = "strapstimeline", once = true, callback = function()
         vim.schedule(function() end)
-        local d = require("straps_eyecandy.deck").get()
+        local d = require("straps_eyecandy.tree").get()
         if d then vim.api.nvim_win_close(d.root_win, true) end
       end })
       vim.notify = function() end
-      pcall(vim.cmd, "StrapsDeck")
+      pcall(vim.cmd, "StrapsTree")
       vim.wait(1200)
       vim.uv.new_timer = new
       local active = 0
-      local need = require("straps_eyecandy.deck").NEED_MS
+      local need = require("straps_eyecandy.tree").NEED_MS
       for _, t in ipairs(timers) do if not t:is_closing() and t:is_active() and t:get_repeat() == need then active = active + 1 end end
-      return { active = active, decks = next(require("straps_eyecandy.deck").all()) == nil }
+      return { active = active, trees = next(require("straps_eyecandy.tree").all()) == nil }
     ]])
-    assert.are.same({ active = 0, decks = true }, out)
+    assert.are.same({ active = 0, trees = true }, out)
   end)
 
   it("closes a window that a BufWinEnter autocommand opened before a pane open failed", function()
@@ -985,9 +985,9 @@ describe("deck panes", function()
         vim.cmd("new")
         error("bwe boom")
       end })
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.wait(800)
-      local d = require("straps_eyecandy.deck").get()
+      local d = require("straps_eyecandy.tree").get()
       local strays = 0
       for _, w in ipairs(vim.api.nvim_tabpage_list_wins(d.tab)) do
         local known = w == d.root_win or w == d.timeline_win
@@ -1005,9 +1005,9 @@ describe("deck panes", function()
       local target = _G.kids[2]
       vim.api.nvim_create_autocmd("BufWinEnter", { once = true, buffer = target, callback = function() error("bwe boom") end })
       vim.notify = function() end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.wait(800)
-      local d = require("straps_eyecandy.deck").get()
+      local d = require("straps_eyecandy.tree").get()
       local tracked = false
       for _, slot in ipairs(d.slots) do if slot.buf == target then tracked = true end end
       local strays = 0
@@ -1021,27 +1021,27 @@ describe("deck panes", function()
     assert.are.same({ tracked = true, strays = 0 }, out)
   end)
 
-  it("opens the timeline in the deck tab when an autocommand switches tabs during open", function()
+  it("opens the timeline in the tree tab when an autocommand switches tabs during open", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
       vim.api.nvim_create_autocmd("BufWinEnter", { once = true, buffer = _G.s, callback = function() vim.cmd("tabprevious") end })
       vim.notify = function() end
-      pcall(vim.cmd, "StrapsDeck")
-      local d = require("straps_eyecandy.deck").get(vim.api.nvim_list_tabpages()[2])
+      pcall(vim.cmd, "StrapsTree")
+      local d = require("straps_eyecandy.tree").get(vim.api.nvim_list_tabpages()[2])
       return { same = d ~= nil and d.timeline_win ~= nil and vim.api.nvim_win_get_tabpage(d.timeline_win) == d.tab }
     ]])
     assert.are.same({ same = true }, out)
   end)
 
-  it("opens a new deck when the old deck's chat window closed just before :StrapsDeck", function()
+  it("opens a new tree tab when the old tree tab's chat window closed just before :StrapsTree", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local old = _G.deck()
+      local old = _G.tree()
       vim.api.nvim_win_close(old.root_win, true)
       vim.cmd("tabnext 1")
-      vim.cmd("StrapsDeck")
-      local d = require("straps_eyecandy.deck").get()
+      vim.cmd("StrapsTree")
+      local d = require("straps_eyecandy.tree").get()
       return { fresh = d ~= nil and d ~= old and vim.api.nvim_win_is_valid(d.root_win) }
     ]])
     assert.are.same({ fresh = true }, out)
@@ -1052,10 +1052,10 @@ describe("deck panes", function()
     local said = c.lua([[
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return said
     ]])
-    assert.are.equal("straps: the deck needs more room to show subagent panes", said)
+    assert.are.equal("straps: the tree tab needs more room to show subagent panes", said)
   end)
 
   for _, case in ipairs({ { layout = "split", size = { 140, 40 }, move = "J" }, { layout = "stacked", size = { 80, 40 }, move = "L" } }) do
@@ -1064,7 +1064,7 @@ describe("deck panes", function()
       open()
       local out = c.lua([[
         local move = ...
-        local d = _G.deck()
+        local d = _G.tree()
         local slot = d.slots[1]
         vim.api.nvim_set_current_win(slot.win)
         vim.cmd("wincmd " .. move)
@@ -1084,12 +1084,12 @@ describe("deck panes", function()
   it("keeps a timeline mapping and window option that a FileType autocommand sets", function()
     start({ 140, 40 }, 1)
     local out = c.lua([[
-      vim.api.nvim_create_autocmd("FileType", { pattern = "strapsdeck", callback = function(ev)
+      vim.api.nvim_create_autocmd("FileType", { pattern = "strapstimeline", callback = function(ev)
         vim.keymap.set("n", "<CR>", "<Nop>", { buffer = ev.buf, desc = "USER" })
         vim.wo.number = true
       end })
-      vim.cmd("StrapsDeck")
-      local d = require("straps_eyecandy.deck").get()
+      vim.cmd("StrapsTree")
+      local d = require("straps_eyecandy.tree").get()
       local desc vim.api.nvim_buf_call(d.timeline_buf, function() desc = vim.fn.maparg("<CR>", "n", false, true).desc end)
       return { desc = desc, number = vim.wo[d.timeline_win].number }
     ]])
@@ -1100,7 +1100,7 @@ describe("deck panes", function()
     start({ 80, 24 }, 4)
     local layout = open()
     c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       _G.pinned = {}
       for _, slot in ipairs(d.slots) do
         vim.wo[slot.win].winfixbuf = true
@@ -1112,7 +1112,7 @@ describe("deck panes", function()
       attention.permission_wait = function(b) return b == _G.target or original(b) end
     ]])
     c.settle(900)
-    assert.is_nil(c.lua([[return _G.deck().error]]))
+    assert.is_nil(c.lua([[return _G.tree().error]]))
     local after = c.lua([[return _G.layout()]])
     assert.are.equal(#layout.panes, #after.panes)
     assert.are.equal(1, after.hidden)
@@ -1126,14 +1126,14 @@ describe("deck panes", function()
 
   it("does not stop for a hit-enter prompt when the fallback notice fires on a narrow screen", function()
     start({ 62, 14 }, 3)
-    c.lua([[for i = 1, 3 do _G.run(_G.kids[i]) end vim.cmd("StrapsDeck")]])
+    c.lua([[for i = 1, 3 do _G.run(_G.kids[i]) end vim.cmd("StrapsTree")]])
     c.settle(300)
     assert.is_false(c.lua([[return vim.api.nvim_get_mode().blocking]]))
   end)
 
   it("does not stop for a hit-enter prompt with laststatus=0 on a short screen", function()
     start({ 80, 16 }, 4)
-    c.lua([[vim.o.laststatus = 0 for i = 1, 4 do _G.run(_G.kids[i]) end vim.cmd("StrapsDeck")]])
+    c.lua([[vim.o.laststatus = 0 for i = 1, 4 do _G.run(_G.kids[i]) end vim.cmd("StrapsTree")]])
     c.settle(300)
     assert.is_false(c.lua([[return vim.api.nvim_get_mode().blocking]]))
   end)
@@ -1144,8 +1144,8 @@ describe("deck panes", function()
       vim.o.winheight = 3
       vim.o.winminheight = 3
       for i = 1, 4 do _G.run(_G.kids[i]) end
-      vim.cmd("StrapsDeck")
-      return { error = _G.deck().error or false }
+      vim.cmd("StrapsTree")
+      return { error = _G.tree().error or false }
     ]])
     c.settle(300)
     local layout = c.lua([[return _G.layout()]])
@@ -1160,7 +1160,7 @@ describe("deck panes", function()
     local layout = c.lua([[
       require("straps").config.session_winbar = false
       vim.go.winbar = "USERBAR"
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return true
     ]])
     c.settle(300)
@@ -1170,7 +1170,7 @@ describe("deck panes", function()
     for _, pane in ipairs(layout.panes) do assert.are.equal(2, pane.height, vim.inspect(layout)) end
   end)
 
-  it("lays the deck out again when winminheight changes", function()
+  it("lays the tree tab out again when winminheight changes", function()
     start({ 80, 30 }, 2)
     open()
     c.lua([[vim.o.winheight = 4 vim.o.winminheight = 4]])
@@ -1185,19 +1185,19 @@ describe("deck panes", function()
     start({ 120, 40 }, 9)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local timeline = require("straps_eyecandy.timeline")
       for _, kid in ipairs(_G.kids) do
         timeline.event(kid, { type = "start" })
         timeline.event(kid, { type = "thinking", turn = 1 })
         timeline.event(kid, { type = "done", reason = "ok" })
       end
-      require("straps_eyecandy.deck").draw(d)
+      require("straps_eyecandy.tree").draw(d)
       vim.api.nvim_win_call(d.timeline_win, function() vim.cmd("normal! G") vim.fn.winrestview({ topline = 9 }) end)
       local lanes = {}
       for i = 1, 2 do lanes[i] = { buf = _G.kids[i], depth = 1 } end
       local top = vim.api.nvim_win_call(d.timeline_win, function() return vim.fn.line("w0") end)
-      require("straps_eyecandy.deck").draw(d, lanes)
+      require("straps_eyecandy.tree").draw(d, lanes)
       local line = vim.api.nvim_buf_get_lines(d.timeline_buf, 1, 2, false)[1]
       return { top = top, bars = line:find("█", 1, true) ~= nil }
     ]])
@@ -1209,7 +1209,7 @@ describe("deck panes", function()
     start({ 120, 40 }, 9)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local function bars(row)
         local line = vim.api.nvim_buf_get_lines(d.timeline_buf, row - 1, row, false)[1] or ""
         return line:find("█", 1, true) ~= nil
@@ -1220,7 +1220,7 @@ describe("deck panes", function()
         timeline.event(kid, { type = "start" })
         timeline.event(kid, { type = "thinking", turn = 1 })
       end
-      require("straps_eyecandy.deck").draw(d)
+      require("straps_eyecandy.tree").draw(d)
       local last = vim.api.nvim_buf_line_count(d.timeline_buf)
       local before = { top = bars(3), bottom = bars(last) }
       vim.api.nvim_win_call(d.timeline_win, function() vim.cmd("normal! G") end)
@@ -1228,7 +1228,7 @@ describe("deck panes", function()
     ]])
     c.settle(200)
     local after = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local line = vim.api.nvim_buf_get_lines(d.timeline_buf, ... - 1, ..., false)[1]
       return line:find("█", 1, true) ~= nil
     ]], out.last)
@@ -1287,11 +1287,11 @@ describe("deck panes", function()
     ]])
     open()
     c.settle(500)
-    c.lua([[vim.api.nvim_set_current_win(_G.deck().timeline_win)]])
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().timeline_win)]])
     c.input("G")
     c.settle(300)
     local last = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       return vim.api.nvim_buf_get_lines(d.timeline_buf, -2, -1, false)[1]:find("█", 1, true) ~= nil
     ]])
     assert.is_true(last)
@@ -1301,8 +1301,8 @@ describe("deck panes", function()
     start({ 80, 24 }, 4)
     local closed = c.lua([[
       vim.o.foldmethod, vim.o.shiftwidth = "indent", 1
-      vim.cmd("StrapsDeck")
-      local d = _G.deck()
+      vim.cmd("StrapsTree")
+      local d = _G.tree()
       return vim.api.nvim_win_call(d.timeline_win, function()
         local out = {}
         for l = 1, vim.api.nvim_buf_line_count(d.timeline_buf) do
@@ -1320,13 +1320,13 @@ describe("deck panes", function()
       local out = c.lua([[
         vim.o.winheight = math.max(vim.o.winheight, ...) vim.o.winminheight = ...
         for i = 1, 2 do _G.run(_G.kids[i]) end
-        vim.cmd("StrapsDeck")
-        return { error = _G.deck().error }
+        vim.cmd("StrapsTree")
+        return { error = _G.tree().error }
       ]], min)
       c.settle(300)
       local layout = c.lua([[return _G.layout()]])
       assert.is_nil(out.error)
-      assert.is_nil(c.lua([[return _G.deck().error]]))
+      assert.is_nil(c.lua([[return _G.tree().error]]))
       assert(layout.root >= 7, vim.inspect(layout))
       for _, pane in ipairs(layout.panes) do assert.are.equal(min + 1, pane.height) end
       c.stop()
@@ -1338,22 +1338,22 @@ describe("deck panes", function()
     start({ 120, 40 }, 1)
     local out = c.lua([[
       vim.o.fillchars = "fold:,,eob:x"
-      vim.cmd("StrapsDeck")
-      return { deck = _G.deck() ~= nil, msg = vim.fn.execute("messages") }
+      vim.cmd("StrapsTree")
+      return { tree = _G.tree() ~= nil, msg = vim.fn.execute("messages") }
     ]])
-    assert.is_true(out.deck, out.msg)
+    assert.is_true(out.tree, out.msg)
   end)
 
   it("leaves no buffer behind when the timeline window cannot open", function()
     start({ 120, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_win_close(d.timeline_win, true)
       local before = #vim.api.nvim_list_bufs()
       local open_win = vim.api.nvim_open_win
       vim.api.nvim_open_win = function() error("E36: Not enough room") end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.api.nvim_open_win = open_win
       return { before = before, after = #vim.api.nvim_list_bufs() }
     ]])
@@ -1379,8 +1379,8 @@ describe("deck panes", function()
     start({ 120, 40 }, 1)
     local out = c.lua([[
       vim.wo.scrollbind, vim.wo.cursorbind = true, true
-      vim.cmd("StrapsDeck")
-      local d = _G.deck()
+      vim.cmd("StrapsTree")
+      local d = _G.tree()
       return { undo = vim.bo[d.timeline_buf].undolevels, scb = vim.wo[d.timeline_win].scrollbind,
         crb = vim.wo[d.timeline_win].cursorbind }
     ]])
@@ -1391,11 +1391,11 @@ describe("deck panes", function()
     start({ 120, 40 }, 1)
     open()
     local msg = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_win_close(d.timeline_win, true)
       local open_win = vim.api.nvim_open_win
       vim.api.nvim_open_win = function() error("E36: Not enough room") end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.api.nvim_open_win = open_win
       return vim.fn.execute("messages")
     ]])
@@ -1417,7 +1417,7 @@ describe("deck panes", function()
     local draws = c.lua([[
       _G.shift = 600000
       local timeline = require("straps_eyecandy.timeline")
-      require("straps_eyecandy.deck").draw(_G.deck())
+      require("straps_eyecandy.tree").draw(_G.tree())
       _G.draws = 0
       local draw = timeline.draw
       timeline.draw = function(...) _G.draws = _G.draws + 1 return draw(...) end
@@ -1427,7 +1427,7 @@ describe("deck panes", function()
     draws = c.lua([[return _G.draws]])
     assert(draws >= 1 and draws <= 3, draws .. " draws")
     c.lua([[
-      require("straps_eyecandy.deck").draw(_G.deck())
+      require("straps_eyecandy.tree").draw(_G.tree())
       _G.draws = 0
       require("straps_eyecandy.timeline").event(_G.kids[1], { type = "tool", name = "grep" })
     ]])
@@ -1435,7 +1435,7 @@ describe("deck panes", function()
     assert.are.equal(1, c.lua([[return _G.draws]]))
   end)
 
-  it("does not redraw a deck whose tab is in the background", function()
+  it("does not redraw a tree tab whose tab is in the background", function()
     start({ 120, 40 }, 1)
     open()
     c.lua([[
@@ -1444,26 +1444,26 @@ describe("deck panes", function()
     c.settle(400)
     c.lua([[
       vim.cmd("tabprevious")
-      local deck = require("straps_eyecandy.deck")
+      local tree = require("straps_eyecandy.tree")
       _G.draws = 0
-      local draw = deck.draw
-      deck.draw = function(...) _G.draws = _G.draws + 1 return draw(...) end
+      local draw = tree.draw
+      tree.draw = function(...) _G.draws = _G.draws + 1 return draw(...) end
     ]])
     c.settle(600)
     assert.are.equal(0, c.lua([[return _G.draws]]))
   end)
 
-  it("does not redraw a background deck with animate off", function()
+  it("does not redraw a background tree tab with animate off", function()
     start({ 120, 40 }, 1, { animate = false })
     open()
     c.lua([[_G.run(_G.kids[1])]])
     c.settle(400)
     c.lua([[
       vim.cmd("tabprevious")
-      local deck = require("straps_eyecandy.deck")
+      local tree = require("straps_eyecandy.tree")
       _G.draws = 0
-      local draw = deck.draw
-      deck.draw = function(...) _G.draws = _G.draws + 1 return draw(...) end
+      local draw = tree.draw
+      tree.draw = function(...) _G.draws = _G.draws + 1 return draw(...) end
     ]])
     c.settle(1200)
     assert.are.equal(0, c.lua([[return _G.draws]]))
@@ -1474,12 +1474,12 @@ describe("deck panes", function()
     local out = c.lua([[
       vim.o.statuscolumn = "%s%=%l "
       vim.o.colorcolumn = "80"
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       vim.cmd("redraw")
-      local d = require("straps_eyecandy.deck").get()
+      local d = require("straps_eyecandy.tree").get()
       vim.wo[d.timeline_win].number = true
       vim.cmd("redraw")
-      require("straps_eyecandy.deck").draw(d)
+      require("straps_eyecandy.tree").draw(d)
       local info = vim.fn.getwininfo(d.timeline_win)[1]
       local line = vim.api.nvim_buf_get_lines(d.timeline_buf, 1, 2, false)[1]
       return { line = line, cc = vim.wo[d.timeline_win].colorcolumn, room = info.width - info.textoff, used = vim.api.nvim_strwidth(line) }
@@ -1493,7 +1493,7 @@ describe("deck panes", function()
     c.lua([[_G.run(_G.kids[1])]])
     open()
     local waiting = c.lua([[
-      vim.api.nvim_win_close(_G.deck().timeline_win, false)
+      vim.api.nvim_win_close(_G.tree().timeline_win, false)
       local target = _G.kids[4]
       local attention = require("straps.attention")
       local original = attention.permission_wait
@@ -1504,17 +1504,17 @@ describe("deck panes", function()
     assert.is_true(c.lua([[return _G.shown(...)]], waiting))
   end)
 
-  it("ignores Enter in a timeline whose deck tab closed", function()
+  it("ignores Enter in a timeline whose tree tab closed", function()
     start({ 120, 40 }, 1)
     open()
     local out = c.lua([[
-      local deck = require("straps_eyecandy.deck")
-      local d = _G.deck()
+      local tree = require("straps_eyecandy.tree")
+      local d = _G.tree()
       vim.cmd("tabclose")
       vim.cmd("enew")
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "b", "c" })
       vim.api.nvim_win_set_cursor(0, { 2, 0 })
-      return { pcall(deck.jump, d) }
+      return { pcall(tree.jump, d) }
     ]])
     assert.is_true(out[1], tostring(out[2]))
   end)
@@ -1523,24 +1523,24 @@ describe("deck panes", function()
     start({ 120, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local old = d.timeline_buf
       vim.api.nvim_set_current_win(d.timeline_win)
       vim.cmd("wincmd T")
       vim.cmd("tabprevious")
-      vim.cmd("StrapsDeck")
-      return { old = vim.api.nvim_buf_is_valid(old), name = vim.api.nvim_buf_get_name(_G.deck().timeline_buf) }
+      vim.cmd("StrapsTree")
+      return { old = vim.api.nvim_buf_is_valid(old), name = vim.api.nvim_buf_get_name(_G.tree().timeline_buf) }
     ]])
     assert.is_false(out.old)
-    assert.truthy(out.name:find("straps://deck/", 1, true), out.name)
+    assert.truthy(out.name:find("straps://tree/", 1, true), out.name)
   end)
 
-  it("drops every timeline record when setup turns the deck off", function()
+  it("drops every timeline record when setup turns the tree tab off", function()
     start({ 120, 40 }, 0)
     local gone = c.lua([[
       local timeline = require("straps_eyecandy.timeline")
       timeline.event(_G.s, { type = "start" })
-      require("straps_eyecandy").setup({ home = false, deck = false })
+      require("straps_eyecandy").setup({ home = false, tree = false })
       return timeline.get(_G.s) == nil
     ]])
     assert.is_true(gone)
@@ -1556,7 +1556,7 @@ describe("deck panes", function()
       vim.cmd("tabclose")
       vim.api.nvim_create_autocmd("TabNewEntered", { once = true, command = "buffer " .. mine })
       local tabs = #vim.api.nvim_list_tabpages()
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return { valid = vim.api.nvim_buf_is_valid(mine), modified = vim.bo[mine].modified, hidden = vim.bo[mine].bufhidden,
         tabs = #vim.api.nvim_list_tabpages() - tabs }
     ]])
@@ -1566,14 +1566,14 @@ describe("deck panes", function()
     assert.are.equal(0, out.tabs)
   end)
 
-  it("lays the deck out again when showtabline changes", function()
+  it("lays the tree tab out again when showtabline changes", function()
     start({ 80, 30 }, 2)
     open()
     local passes = c.lua([[
-      local deck = require("straps_eyecandy.deck")
-      local pass = deck.pass
+      local tree = require("straps_eyecandy.tree")
+      local pass = tree.pass
       _G.passes = 0
-      deck.pass = function(...) _G.passes = _G.passes + 1 return pass(...) end
+      tree.pass = function(...) _G.passes = _G.passes + 1 return pass(...) end
       vim.o.showtabline = 0
       vim.wait(100)
       return _G.passes
@@ -1585,19 +1585,19 @@ describe("deck panes", function()
     start({ 120, 40 }, 1)
     open()
     local said = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       for _, slot in ipairs(d.slots) do vim.api.nvim_win_close(slot.win, true) end
       local said
       vim.notify = function(text) said = text end
       vim.api.nvim_set_current_win(d.timeline_win)
       for row, buf in pairs(d.view.rows) do if buf == _G.kids[1] then vim.api.nvim_win_set_cursor(0, { row, 0 }) end end
-      require("straps_eyecandy.deck").jump(d)
+      require("straps_eyecandy.tree").jump(d)
       return said
     ]])
     assert.truthy(said and said:find("has no pane", 1, true), tostring(said))
   end)
 
-  it("opens no second deck when you run :StrapsDeck from a non-chat window in the deck", function()
+  it("opens no second tree tab when you run :StrapsTree from a non-chat window in the tree tab", function()
     start({ 120, 40 }, 1)
     open()
     local out = c.lua([[
@@ -1605,7 +1605,7 @@ describe("deck panes", function()
       vim.cmd("botright new")
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return { tabs = #vim.api.nvim_list_tabpages() - tabs, said = said or false }
     ]])
     assert.are.equal(0, out.tabs)
@@ -1682,61 +1682,61 @@ describe("deck panes", function()
     c.settle(400)
     layout = c.lua([[return _G.layout()]])
     assert.are.equal(1, #layout.panes)
-    c.lua([[vim.api.nvim_set_current_win(_G.deck().root_win)]])
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().root_win)]])
     c.settle(300)
     assert.are.equal(0, #c.lua([[return _G.layout()]]).panes)
   end)
 end)
 
-describe("deck lifecycle", function()
+describe("tree tab lifecycle", function()
   after_each(function() c.stop() end)
 
-  it("switches to the existing deck instead of opening a second one", function()
+  it("switches to the existing tree tab instead of opening a second one", function()
     start({ 140, 40 }, 1)
     open()
-    c.lua([[vim.cmd("tabnext 1") vim.cmd("StrapsDeck")]])
+    c.lua([[vim.cmd("tabnext 1") vim.cmd("StrapsTree")]])
     assert.are.equal(2, c.lua([[return #vim.api.nvim_list_tabpages()]]))
     assert.are.equal(2, c.lua([[return vim.fn.tabpagenr()]]))
   end)
 
-  it("reopens the timeline on the next :StrapsDeck after you close it", function()
+  it("reopens the timeline on the next :StrapsTree after you close it", function()
     start({ 140, 40 }, 1)
     open()
-    c.lua([[vim.api.nvim_win_close(_G.deck().timeline_win, false)]])
+    c.lua([[vim.api.nvim_win_close(_G.tree().timeline_win, false)]])
     c.settle(100)
-    c.lua([[vim.cmd("StrapsDeck")]])
+    c.lua([[vim.cmd("StrapsTree")]])
     c.settle(200)
     assert.are.equal(2, c.lua([[return #vim.api.nvim_list_tabpages()]]))
-    assert.is_true(c.lua([[return vim.api.nvim_win_is_valid(_G.deck().timeline_win)]]))
+    assert.is_true(c.lua([[return vim.api.nvim_win_is_valid(_G.tree().timeline_win)]]))
   end)
 
   it("keeps the tab and your windows when you close the root window", function()
     start({ 140, 40 }, 1)
     open()
-    local mine = c.lua([[vim.cmd("botright split") local win = vim.api.nvim_get_current_win() vim.api.nvim_win_close(_G.deck().root_win,
+    local mine = c.lua([[vim.cmd("botright split") local win = vim.api.nvim_get_current_win() vim.api.nvim_win_close(_G.tree().root_win,
       false) return win]])
     c.settle(200)
     assert.are.equal(2, c.lua([[return #vim.api.nvim_list_tabpages()]]))
     assert.is_true(c.lua([[return vim.api.nvim_win_is_valid(...)]], mine))
-    assert.is_nil(c.lua([[return next(require("straps_eyecandy.deck").all())]]))
+    assert.is_nil(c.lua([[return next(require("straps_eyecandy.tree").all())]]))
   end)
 
-  it("forgets the deck and leaves its tab open without the timeline when the root session is wiped", function()
+  it("forgets the tree tab and leaves its tab open without the timeline when the root session is wiped", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local tab, timeline = d.tab, d.timeline_buf
       vim.cmd("tabnext 1") vim.cmd("enew")
       vim.api.nvim_buf_delete(_G.s, { force = true })
       vim.wait(300)
       return { tabs = #vim.api.nvim_list_tabpages(), tab = vim.api.nvim_tabpage_is_valid(tab),
-        timeline = vim.api.nvim_buf_is_valid(timeline), decks = next(require("straps_eyecandy.deck").all()) == nil }
+        timeline = vim.api.nvim_buf_is_valid(timeline), trees = next(require("straps_eyecandy.tree").all()) == nil }
     ]])
-    assert.are.same({ tabs = 2, tab = true, timeline = false, decks = true }, out)
+    assert.are.same({ tabs = 2, tab = true, timeline = false, trees = true }, out)
   end)
 
-  it("leaves the deck tab open when the root session is wiped and you have your own window there", function()
+  it("leaves the tree tab open when the root session is wiped and you have your own window there", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
@@ -1749,23 +1749,23 @@ describe("deck lifecycle", function()
       vim.wait(300)
       local alive = vim.fn.jobwait({ term }, 0)[1] == -1
       vim.fn.jobstop(term)
-      return { tabs = #vim.api.nvim_list_tabpages(), buf = vim.api.nvim_buf_is_valid(buf), alive = alive, decks = next(require("straps_eyecandy.deck").all()) == nil }
+      return { tabs = #vim.api.nvim_list_tabpages(), buf = vim.api.nvim_buf_is_valid(buf), alive = alive, trees = next(require("straps_eyecandy.tree").all()) == nil }
     ]])
-    assert.are.same({ tabs = 2, buf = true, alive = true, decks = true }, out)
+    assert.are.same({ tabs = 2, buf = true, alive = true, trees = true }, out)
   end)
 
-  it("lays the deck out again when an option that changes its room is set", function()
+  it("lays the tree tab out again when an option that changes its room is set", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
-      local deck = require("straps_eyecandy.deck")
-      local pass = deck.pass
+      local tree = require("straps_eyecandy.tree")
+      local pass = tree.pass
       local passes = {}
       vim.o.winheight = 5
       vim.wait(200)
       for _, name in ipairs({ "showtabline", "laststatus", "cmdheight", "winminheight", "winheight", "winbar" }) do
         local count = 0
-        deck.pass = function(...) count = count + 1 return pass(...) end
+        tree.pass = function(...) count = count + 1 return pass(...) end
         local old = vim.o[name]
         vim.o[name] = name == "winbar" and "BAR" or name == "laststatus" and 3 or name == "winheight" and 6 or 2
         vim.wait(200)
@@ -1773,13 +1773,13 @@ describe("deck lifecycle", function()
         vim.wait(200)
         passes[name] = count > 0
       end
-      deck.pass = pass
+      tree.pass = pass
       return passes
     ]])
     assert.are.same({ showtabline = true, laststatus = true, cmdheight = true, winminheight = true, winheight = true, winbar = true }, out)
   end)
 
-  it("records a subagent's wait while the deck tab is in the background", function()
+  it("records a subagent's wait while the tree tab is in the background", function()
     start({ 140, 40 }, 1)
     open()
     local out = c.lua([[
@@ -1790,7 +1790,7 @@ describe("deck lifecycle", function()
       local running, wait_ms = loop.running, attention.wait_ms
       loop.running = function(b) return b == _G.kids[1] or running(b) end
       attention.wait_ms = function(b) if b == _G.kids[1] then return 5000 end return wait_ms(b) end
-      vim.wait(require("straps_eyecandy.deck").NEED_MS * 3)
+      vim.wait(require("straps_eyecandy.tree").NEED_MS * 3)
       local waits = 0
       local r = require("straps_eyecandy.timeline").get(_G.kids[1])
       for _, span in ipairs(r and r.spans or {}) do if span.kind == "wait" then waits = waits + 1 end end
@@ -1807,9 +1807,9 @@ describe("deck lifecycle", function()
         vim.o.equalalways = false
         vim.notify = function() end
         for i = 1, #_G.kids do _G.run(_G.kids[i]) end
-        vim.cmd("StrapsDeck")
+        vim.cmd("StrapsTree")
         vim.wait(500)
-        local d = _G.deck()
+        local d = _G.tree()
         return { layout = d.layout, error = d.error or false, panes = #d.slots }
       ]])
       assert.are.same({ layout = case.layout, error = false, panes = case.kids }, out)
@@ -1820,7 +1820,7 @@ describe("deck lifecycle", function()
     start({ 140, 40 }, 3)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local a, b = d.slots[1], d.slots[2]
       vim.api.nvim_set_current_win(a.win)
       vim.cmd("wincmd K")
@@ -1840,7 +1840,7 @@ describe("deck lifecycle", function()
     open()
     local out = c.lua([[
       local move = ...
-      local d = _G.deck()
+      local d = _G.tree()
       local slot = d.slots[1]
       local buf = slot.buf
       vim.api.nvim_set_current_win(slot.win)
@@ -1854,16 +1854,16 @@ describe("deck lifecycle", function()
   end)
   end
 
-  it("frees a stacked pane window you open a file in from the deck's fixed height", function()
+  it("frees a stacked pane window you open a file in from the tree tab's fixed height", function()
     start({ 80, 40 }, 2)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local win = d.slots[1].win
       local fixed = vim.wo[win].winfixheight
       vim.api.nvim_set_current_win(win)
       vim.cmd("edit " .. vim.fn.tempname())
-      require("straps_eyecandy.deck").pass(d)
+      require("straps_eyecandy.tree").pass(d)
       local during = vim.wo[win].winfixheight
       vim.api.nvim_win_close(d.root_win, true)
       vim.wait(300)
@@ -1882,9 +1882,9 @@ describe("deck lifecycle", function()
         local said = {}
         vim.notify = function(text) said[#said + 1] = text end
         for i = 1, #_G.kids do _G.run(_G.kids[i]) end
-        vim.cmd("StrapsDeck")
+        vim.cmd("StrapsTree")
         vim.wait(500)
-        local d = _G.deck()
+        local d = _G.tree()
         local text = 0
         if d and vim.api.nvim_win_is_valid(d.root_win) then text = vim.api.nvim_win_get_height(d.root_win) end
         return { error = d and d.error or false, said = table.concat(said, "|"), root = text }
@@ -1899,7 +1899,7 @@ describe("deck lifecycle", function()
     start({ 140, 40 }, 3)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local pane = d.slots[1].win
       vim.api.nvim_win_set_config(pane, { relative = "editor", row = 1, col = 1, width = 30, height = 5 })
       vim.wait(300)
@@ -1918,7 +1918,7 @@ describe("deck lifecycle", function()
     start({ 140, 40 }, 2)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       local slot = d.slots[1]
       local buf = slot.buf
       vim.api.nvim_set_current_win(slot.win)
@@ -1935,10 +1935,10 @@ describe("deck lifecycle", function()
     start({ 140, 41 }, 3)
     open()
     local out = c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_set_current_win(d.slots[1].win)
       vim.cmd("wincmd x")
-      require("straps_eyecandy.deck").pass(d)
+      require("straps_eyecandy.tree").pass(d)
       local wins = {}
       for _, slot in ipairs(d.slots) do wins[#wins + 1] = slot.win end
       table.sort(wins, function(a, b) return vim.api.nvim_win_get_position(a)[1] < vim.api.nvim_win_get_position(b)[1] end)
@@ -1991,12 +1991,12 @@ describe("deck lifecycle", function()
     ]],
   }
   for name, make in pairs(kept) do
-    it("leaves the deck tab open when the root session is wiped with " .. name .. " in it", function()
+    it("leaves the tree tab open when the root session is wiped with " .. name .. " in it", function()
       start({ 140, 40 }, 1)
       open()
       local out = c.lua([[
         vim.o.hidden = false
-        local d = _G.deck()
+        local d = _G.tree()
         local buf = loadstring(...)()
         vim.cmd("tabnext 1") vim.cmd("enew")
         vim.api.nvim_buf_delete(_G.s, { force = true })
@@ -2004,20 +2004,20 @@ describe("deck lifecycle", function()
         local alive = not _G.job or vim.fn.jobwait({ _G.job }, 0)[1] == -1
         if _G.job then vim.fn.jobstop(_G.job) end
         return { tabs = #vim.api.nvim_list_tabpages(), buf = vim.api.nvim_buf_is_valid(buf), alive = alive }
-      ]], "local d = _G.deck() " .. make)
+      ]], "local d = _G.tree() " .. make)
       assert.are.same({ tabs = 2, buf = true, alive = true }, out)
     end)
   end
 
-  it("forgets the deck when its tab closes", function()
+  it("forgets the tree tab when its tab closes", function()
     start({ 140, 40 }, 1)
     open()
     c.lua([[vim.cmd("tabclose")]])
     c.settle(200)
-    assert.is_nil(c.lua([[return next(require("straps_eyecandy.deck").all())]]))
+    assert.is_nil(c.lua([[return next(require("straps_eyecandy.tree").all())]]))
   end)
 
-  it("opens the deck for the agent under the cursor with D in the agents list", function()
+  it("opens the tree tab for the agent under the cursor with D in the agents list", function()
     start({ 140, 40 }, 1)
     c.lua([[vim.cmd("StrapsAgents")]])
     c.settle(300)
@@ -2032,7 +2032,7 @@ describe("deck lifecycle", function()
     c.lua([[vim.api.nvim_win_set_cursor(0, { ..., 0 })]], row)
     c.input("D")
     c.settle(300)
-    assert.are.equal(c.lua([[return _G.s]]), c.lua([[return _G.deck() and _G.deck().root]]))
+    assert.are.equal(c.lua([[return _G.s]]), c.lua([[return _G.tree() and _G.tree().root]]))
   end)
 
   it("says to put the cursor on an agent when D is pressed on the heading", function()
@@ -2047,26 +2047,26 @@ describe("deck lifecycle", function()
   end)
 end)
 
-describe("deck timeline", function()
+describe("tree tab timeline", function()
   after_each(function() c.stop() end)
 
   it("keeps redrawing during a run with animate off", function()
     start({ 140, 40 }, 0, { animate = false })
     c.lua([[_G.run(_G.s)]])
     open()
-    local first = c.lua([[return vim.api.nvim_buf_get_lines(_G.deck().timeline_buf, 1, 2, false)[1] ]])
+    local first = c.lua([[return vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 1, 2, false)[1] ]])
     c.settle(1700)
-    local later = c.lua([[return vim.api.nvim_buf_get_lines(_G.deck().timeline_buf, 1, 2, false)[1] ]])
+    local later = c.lua([[return vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 1, 2, false)[1] ]])
     assert.are_not.equal(first, later)
   end)
 
-  it("redraws an idle timeline when a chat in the tree gets a new name", function()
+  it("redraws an idle timeline when a chat in the tree tab gets a new name", function()
     start({ 140, 40 }, 1)
     open()
     c.settle(300)
     c.lua([[vim.b[_G.kids[1] ].straps_task = "brandnewtask" require("straps_eyecandy.session").name(_G.kids[1])]])
     c.settle(200)
-    local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(_G.deck().timeline_buf, 0, -1, false), "\n")]])
+    local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 0, -1, false), "\n")]])
     assert.truthy(text:find("brandnewtask", 1, true), text)
   end)
 
@@ -2080,8 +2080,8 @@ describe("deck timeline", function()
       timeline.event(kid, { type = "thinking", turn = 1 })
       vim.wait(200)
       timeline.event(kid, { type = "done", reason = "ok" })
-      local d = _G.deck()
-      require("straps_eyecandy.deck").draw(d)
+      local d = _G.tree()
+      require("straps_eyecandy.tree").draw(d)
       vim.api.nvim_set_current_win(d.timeline_win)
       for row, buf in pairs(d.view.rows) do
         if buf == kid then
@@ -2091,25 +2091,25 @@ describe("deck timeline", function()
       end
       local said
       vim.notify = function(text) said = text end
-      require("straps_eyecandy.deck").jump(d)
+      require("straps_eyecandy.tree").jump(d)
       return said
     ]])
     assert.truthy(said and said:find("left no block", 1, true), tostring(said))
   end)
 
-  it("says to open a chat first when :StrapsDeck runs from a plain buffer", function()
+  it("says to open a chat first when :StrapsTree runs from a plain buffer", function()
     start({ 140, 40 }, 0)
     local said = c.lua([[
       vim.cmd("tabnew")
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return said
     ]])
-    assert.truthy(said and said:find("open a session first", 1, true), tostring(said))
+    assert.truthy(said and said:find("open a session first, then :StrapsTree", 1, true), tostring(said))
   end)
 
-  it("keeps redrawing a run after you leave the deck tab and return with headers, statusline and tabline off", function()
+  it("keeps redrawing a run after you leave the tree tab and return with headers, statusline and tabline off", function()
     start({ 140, 40 }, 0, { headers = false, statusline = false, tabline = false })
     c.lua([[_G.run(_G.s)]])
     open()
@@ -2117,9 +2117,9 @@ describe("deck timeline", function()
     c.settle(1000)
     c.lua([[vim.cmd("tabnext 2")]])
     c.settle(300)
-    local first = c.lua([[return vim.api.nvim_buf_get_lines(_G.deck().timeline_buf, 1, 2, false)[1] ]])
+    local first = c.lua([[return vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 1, 2, false)[1] ]])
     c.settle(1700)
-    local later = c.lua([[return vim.api.nvim_buf_get_lines(_G.deck().timeline_buf, 1, 2, false)[1] ]])
+    local later = c.lua([[return vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 1, 2, false)[1] ]])
     assert.are_not.equal(first, later)
   end)
 
@@ -2127,9 +2127,9 @@ describe("deck timeline", function()
     start({ 140, 40 }, 2)
     local layout = open()
     local out = c.lua([[
-      local root = _G.deck().root_win
+      local root = _G.tree().root_win
       local before = vim.wo[root].winfixwidth
-      require("straps_eyecandy").setup({ home = false, deck = false })
+      require("straps_eyecandy").setup({ home = false, tree = false })
       return { before = before, after = vim.wo[root].winfixwidth }
     ]])
     assert.are.same({ before = true, after = false }, out)
@@ -2141,10 +2141,10 @@ describe("deck timeline", function()
     open()
     local out = c.lua([[
       local wins = {}
-      for _, slot in ipairs(_G.deck().slots) do wins[#wins + 1] = slot.win end
+      for _, slot in ipairs(_G.tree().slots) do wins[#wins + 1] = slot.win end
       local before = {}
       for _, w in ipairs(wins) do before[#before + 1] = vim.wo[w].winfixheight end
-      require("straps_eyecandy").setup({ home = false, deck = false })
+      require("straps_eyecandy").setup({ home = false, tree = false })
       local after = {}
       for _, w in ipairs(wins) do after[#after + 1] = vim.wo[w].winfixheight end
       return { before = before, after = after }
@@ -2157,7 +2157,7 @@ describe("deck timeline", function()
     open()
     local out = c.lua([[
       local tab = vim.api.nvim_get_current_tabpage()
-      vim.api.nvim_set_current_win(_G.deck().timeline_win)
+      vim.api.nvim_set_current_win(_G.tree().timeline_win)
       vim.cmd("only")
       _G.tab = tab
       return true
@@ -2186,7 +2186,7 @@ describe("deck timeline", function()
     ]])
     open()
     c.lua([[
-      local d = _G.deck()
+      local d = _G.tree()
       vim.api.nvim_set_current_win(d.timeline_win)
       local col = d.view.label + 1 + math.floor(d.view.bars / 2)
       local line = vim.api.nvim_buf_get_lines(d.timeline_buf, 1, 2, false)[1]
@@ -2194,26 +2194,26 @@ describe("deck timeline", function()
     ]])
     c.input("<CR>")
     c.settle(100)
-    local at = c.lua([[return { win = vim.api.nvim_get_current_win(), root = _G.deck().root_win, row = vim.api.nvim_win_get_cursor(0)[1]
+    local at = c.lua([[return { win = vim.api.nvim_get_current_win(), root = _G.tree().root_win, row = vim.api.nvim_win_get_cursor(0)[1]
       }]])
     assert.are.equal(at.root, at.win)
     assert.are.equal(target, at.row)
   end)
 end)
 
-describe("deck setup", function()
+describe("tree tab setup", function()
   after_each(function() c.stop() end)
 
   it("health reports the tabline and the timeline feed, and warns when the feed is redefined", function()
     start({ 100, 30 }, 0)
     c.lua([[vim.cmd("checkhealth straps_eyecandy")]])
     local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
-    assert(text:find("the tabline is active", 1, true) and text:find("the deck timeline receives run progress", 1, true), text)
+    assert(text:find("the tabline is active", 1, true) and text:find("the tree tab's timeline receives run progress", 1, true), text)
     c.lua([[vim.cmd("bwipeout!") require("straps.registry").define({ name = "hook.on_progress", kind = "hook", source =
       "return function() end" }, { scope = "global" })
       vim.cmd("checkhealth straps_eyecandy")]])
     text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
-    assert(text:find("the deck timeline records only what your hook forwards", 1, true), text)
+    assert(text:find("the tree tab's timeline records only what your hook forwards", 1, true), text)
     c.lua([[vim.cmd("bwipeout!") require("straps.registry").remove("hook.on_progress", { scope = "global" })
       vim.cmd("checkhealth straps_eyecandy")]])
     text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
@@ -2223,7 +2223,7 @@ describe("deck setup", function()
     assert(text:find("no ui.progress_info", 1, true), text)
   end)
 
-  it("health shows why a deck failed to lay out", function()
+  it("health shows why a tree tab failed to lay out", function()
     start({ 140, 40 }, 1)
     open()
     local text = c.lua([[
@@ -2231,7 +2231,7 @@ describe("deck setup", function()
       local timeline = require("straps_eyecandy.timeline")
       local draw = timeline.draw
       timeline.draw = function() error("layout boom") end
-      require("straps_eyecandy.deck").pass(_G.deck())
+      require("straps_eyecandy.tree").pass(_G.tree())
       timeline.draw = draw
       vim.cmd("checkhealth straps_eyecandy")
       return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
@@ -2257,16 +2257,16 @@ describe("deck setup", function()
     assert(text:find("fn.agents_render is redefined", 1, true), text)
   end)
 
-  it("says the deck is off when :StrapsDeck runs with deck = false", function()
+  it("says the tree tab is off when :StrapsTree runs with tree = false", function()
     start({ 100, 30 }, 0)
     local said = c.lua([[
-      require("straps_eyecandy").setup({ home = false, deck = false })
+      require("straps_eyecandy").setup({ home = false, tree = false })
       local said
       vim.notify = function(text) said = text end
-      vim.cmd("StrapsDeck")
+      vim.cmd("StrapsTree")
       return said
     ]])
-    assert.truthy(said and said:find("the deck is off", 1, true), tostring(said))
+    assert.truthy(said and said:find("the tree tab is off; set tree = true in setup()", 1, true), tostring(said))
   end)
 
   it("says to open a saved chat first when D is on a saved row", function()
@@ -2282,15 +2282,15 @@ describe("deck setup", function()
     assert.truthy(said and said:find("open the chat first", 1, true), tostring(said))
   end)
 
-  it("rejects a deck option that is not a boolean", function()
+  it("rejects a tree option that is not a boolean", function()
     c = H.child(false)
-    local err = c.lua([[return select(2, pcall(require("straps_eyecandy.config").apply, { deck = 1 }))]])
-    assert.truthy(err:find("deck must be true or false", 1, true), err)
+    local err = c.lua([[return select(2, pcall(require("straps_eyecandy.config").apply, { tree = 1 }))]])
+    assert.truthy(err:find("tree must be true or false", 1, true), err)
   end)
 
-  it("tells you to run setup when :StrapsDeck runs first", function()
+  it("tells you to run setup when :StrapsTree runs first", function()
     c = H.child(false)
-    c.lua([[vim.cmd.runtime("plugin/straps_eyecandy.lua") vim.cmd("StrapsDeck")]])
+    c.lua([[vim.cmd.runtime("plugin/straps_eyecandy.lua") vim.cmd("StrapsTree")]])
     assert.truthy(c.lua([[return vim.fn.execute("messages")]]):find("setup() first", 1, true))
   end)
 end)

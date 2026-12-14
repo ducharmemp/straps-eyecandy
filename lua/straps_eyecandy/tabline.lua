@@ -10,12 +10,12 @@ local function escape(text)
 end
 
 local function tab_label(tab)
-  local deck = require("straps_eyecandy.deck").get(tab)
+  local tree = require("straps_eyecandy.tree").get(tab)
   local function name(buf)
     local ok, text = pcall(session.name, buf)
     return ok and text or "?"
   end
-  if deck and api.nvim_buf_is_valid(deck.root) then return "⟦ deck: " .. name(deck.root) .. " ⟧" end
+  if tree and api.nvim_buf_is_valid(tree.root) then return "⟦ tree: " .. name(tree.root) .. " ⟧" end
   local win = api.nvim_tabpage_get_win(tab)
   if api.nvim_win_get_config(win).relative ~= "" then
     local number = api.nvim_tabpage_get_number(tab)
@@ -203,14 +203,14 @@ end
 function M.click(root, _, button)
   if button and button ~= "l" then return end
   if not session.is(root) then return end
-  local deck = require("straps_eyecandy.deck")
-  for tab, d in pairs(deck.all()) do
+  local tree = require("straps_eyecandy.tree")
+  for tab, d in pairs(tree.all()) do
     if d.root == root and api.nvim_tabpage_is_valid(tab) then
       api.nvim_set_current_tabpage(tab)
       return
     end
   end
-  local here = deck.get()
+  local here = tree.get()
   local hidden = vim.bo.bufhidden
   local alone = #vim.fn.win_findbuf(api.nvim_get_current_buf()) == 1
   local hides = hidden == "hide" or (hidden == "" and vim.o.hidden)

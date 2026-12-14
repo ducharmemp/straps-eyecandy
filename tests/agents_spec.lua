@@ -141,8 +141,8 @@ describe("agents list", function()
     assert.truthy(c.find("Agents · "))
   end)
 
-  it("redraws the list during a run with the deck and statusline off", function()
-    start({ deck = false, statusline = false, headers = false, tabline = false })
+  it("redraws the list during a run with the tree tab and statusline off", function()
+    start({ tree = false, statusline = false, headers = false, tabline = false })
     c.lua([[
       _G.redraws = 0
       local redraw = vim.api.nvim__redraw

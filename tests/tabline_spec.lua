@@ -105,12 +105,12 @@ describe("tabline", function()
     assert.is_true(c.lua([[return require("straps_eyecandy.tabline").owned()]]))
   end)
 
-  it("labels the deck tab and switches to it on a click", function()
+  it("labels the tree tab and switches to it on a click", function()
     start()
-    c.lua([[vim.cmd("StrapsDeck") vim.cmd("tabnext 1")]])
+    c.lua([[vim.cmd("StrapsTree") vim.cmd("tabnext 1")]])
     c.settle(200)
     local line = tabline()
-    assert.truthy(line.str:find("⟦ deck: ", 1, true), line.str)
+    assert.truthy(line.str:find("⟦ tree: ", 1, true), line.str)
     c.lua([[require("straps_eyecandy.tabline").click(_G.s)]])
     assert.are.equal(2, c.lua([[return vim.fn.tabpagenr()]]))
   end)
@@ -206,13 +206,13 @@ describe("tabline updates and clicks", function()
     assert.are_not.equal(out.before, out.after, vim.inspect(out))
   end)
 
-  it("redraws the tabline and the deck when :file renames a chat", function()
+  it("redraws the tabline and the tree tab when :file renames a chat", function()
     start({}, { 120, 20 })
     c.lua([[vim.cmd("tabnew") vim.cmd("tabprevious") vim.cmd("redraw")]])
     c.settle(300)
     local out = c.lua([[
       _G.renamed = 0
-      require("straps_eyecandy.deck").renamed = function() _G.renamed = _G.renamed + 1 end
+      require("straps_eyecandy.tree").renamed = function() _G.renamed = _G.renamed + 1 end
       vim.api.nvim_buf_call(_G.s, function() vim.cmd("file renamedchat") end)
       vim.wait(100)
       return _G.renamed
@@ -228,7 +228,7 @@ describe("tabline updates and clicks", function()
       local session = require("straps_eyecandy.session")
       session.CACHE_TTL = 0
       _G.renamed = 0
-      require("straps_eyecandy.deck").renamed = function() _G.renamed = _G.renamed + 1 end
+      require("straps_eyecandy.tree").renamed = function() _G.renamed = _G.renamed + 1 end
       session.name(_G.s)
       for _ = 1, 10 do session.name(_G.s) end
       vim.wait(50)
@@ -241,9 +241,9 @@ describe("tabline updates and clicks", function()
     assert.are.same({ same = 0, changed = 1 }, out)
   end)
 
-  it("switches to the deck when you click a chat with the mouse", function()
+  it("switches to the tree tab when you click a chat with the mouse", function()
     start()
-    c.lua([[vim.cmd("StrapsDeck") vim.cmd("tabnext 1") vim.cmd("redrawtabline")]])
+    c.lua([[vim.cmd("StrapsTree") vim.cmd("tabnext 1") vim.cmd("redrawtabline")]])
     c.settle(200)
     local row, col = c.find("0/1 ")
     c.mouse(row, col - 2)
@@ -527,7 +527,7 @@ describe("tabline updates and clicks", function()
 
   it("ignores a right click on a chat", function()
     start()
-    c.lua([[vim.cmd("StrapsDeck") vim.cmd("tabnext 1") require("straps_eyecandy.tabline").click(_G.s, 1, "r", "    ")]])
+    c.lua([[vim.cmd("StrapsTree") vim.cmd("tabnext 1") require("straps_eyecandy.tabline").click(_G.s, 1, "r", "    ")]])
     assert.are.equal(1, c.lua([[return vim.fn.tabpagenr()]]))
   end)
 
@@ -584,26 +584,26 @@ describe("tabline updates and clicks", function()
     assert.truthy(tabline().str:find("100%d done", 1, true), tabline().str)
   end)
 
-  it("opens a clicked chat in a new tab when you are in a deck", function()
+  it("opens a clicked chat in a new tab when you are in a tree tab", function()
     start()
     c.lua([[
-      vim.cmd("StrapsDeck")
-      local deck = require("straps_eyecandy.deck").get()
-      vim.api.nvim_set_current_win(deck.timeline_win)
+      vim.cmd("StrapsTree")
+      local tree = require("straps_eyecandy.tree").get()
+      vim.api.nvim_set_current_win(tree.timeline_win)
       vim.cmd("tabnew") vim.cmd("Straps") _G.other = vim.api.nvim_get_current_buf() vim.cmd("tabclose")
       vim.cmd("2tabnext")
-      vim.api.nvim_set_current_win(deck.timeline_win)
+      vim.api.nvim_set_current_win(tree.timeline_win)
       require("straps_eyecandy.tabline").click(_G.other)
     ]])
     c.settle(100)
     local out = c.lua([[
-      local deck = require("straps_eyecandy.deck").all()
-      local _, d = next(deck)
+      local tree = require("straps_eyecandy.tree").all()
+      local _, d = next(tree)
       return { tabs = #vim.api.nvim_list_tabpages(), timeline = vim.api.nvim_win_is_valid(d.timeline_win) and
         vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(d.timeline_win)) }
     ]])
     assert.are.equal(3, out.tabs)
     assert.truthy(out.timeline:find("timeline", 1, true))
-    assert.is_true(c.lua([[return vim.api.nvim_win_get_buf(0) == _G.other and require("straps_eyecandy.deck").get() == nil]]))
+    assert.is_true(c.lua([[return vim.api.nvim_win_get_buf(0) == _G.other and require("straps_eyecandy.tree").get() == nil]]))
   end)
 end)

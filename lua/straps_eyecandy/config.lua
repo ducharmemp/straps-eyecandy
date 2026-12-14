@@ -2,7 +2,7 @@ local M = {}
 
 M.defaults = {
   headers = true, colors = true, statusline = true, keys = true, home = true, animate = true,
-  deck = true, tabline = true, agents = true,
+  tree = true, tabline = true, agents = true,
 }
 M.values = vim.deepcopy(M.defaults)
 

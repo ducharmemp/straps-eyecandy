@@ -11,13 +11,13 @@ straps-eyecandy makes [straps.nvim](https://github.com/ducharmemp/straps) usable
 - **Menu:** press F2 or click `[Menu F2]`. Actions list their vim key or command.
 - **Colors:** each speaker's header is a strap that runs between two hues, and file, command, web and subagent tools each have their own hue. All hues come from your colorscheme.
 - **Tour:** `:StrapsTour` teaches six actions in a practice buffer and sends nothing.
-- **Deck:** `:StrapsDeck` opens a tab with a chat, its live subagents in their own panes, and a timeline of what each one did and when.
+- **Tree tab:** `:StrapsTree` opens a tab with a chat, its live subagents in their own panes, and a timeline of what each one did and when.
 - **Tabline:** every top-level chat with its state and how many of the chat and its subagents are running.
 - **Agents list:** `:StrapsAgents` draws its rows with the same straps and brackets as a chat.
 
 ## Setup
 
-Use Neovim 0.12 with `straps.nvim` and `straps-render.nvim`. EyeCandy requires core's `straps.ui.add_decorator` and the renderer's `ready()` function, and the deck timeline needs core's `straps.ui.progress_info`. Use the local checkouts until both repositories publish those changes.
+Use Neovim 0.12 with `straps.nvim` and `straps-render.nvim`. EyeCandy requires core's `straps.ui.add_decorator` and the renderer's `ready()` function, and the tree tab's timeline needs core's `straps.ui.progress_info`. Use the local checkouts until both repositories publish those changes.
 
 ```lua
 require("straps").setup()
@@ -34,12 +34,12 @@ Each option is `true` by default. Set one to `false` to turn off that feature:
 | Option | Feature |
 | --- | --- |
 | `headers` | Strap-shaped headers |
-| `colors` | Header gradients, tool colors, filled statusline labels, and separate lane colors in the deck timeline and `:StrapsAgents` |
+| `colors` | Header gradients, tool colors, filled statusline labels, and separate lane colors in the tree tab's timeline and `:StrapsAgents` |
 | `statusline` | Statusline buttons |
 | `keys` | The keys below |
 | `home` | The home screen at startup; `:StrapsHome` still opens it |
-| `animate` | The moving mark during a run, and the header effects below (which also need `headers`). With `animate` off, the deck timeline redraws on its half-second check and when a run starts or ends, running rows in `:StrapsAgents` show a still glyph, and the tabline redraws only on straps events, when you switch buffers or tabs, when a buffer is wiped and when a chat is renamed |
-| `deck` | `:StrapsDeck`, its timeline, and `D` in `:StrapsAgents` |
+| `animate` | The moving mark during a run, and the header effects below (which also need `headers`). With `animate` off, the tree tab's timeline redraws on its half-second check and when a run starts or ends, running rows in `:StrapsAgents` show a still glyph, and the tabline redraws only on straps events, when you switch buffers or tabs, when a buffer is wiped and when a chat is renamed |
+| `tree` | `:StrapsTree`, its timeline, and `D` in `:StrapsAgents` |
 | `tabline` | The tabline, when you have not set your own |
 | `agents` | The `:StrapsAgents` styling |
 
@@ -70,12 +70,12 @@ The plugin keeps keys that you or straps mapped before the chat opened. `F2` als
 
 With `keys` on, typing never edits old messages: the first key you press there goes to your message. This includes keys you mapped yourself in insert mode. Normal-mode edits and pastes can still change old messages. `u` brings back text you deleted, and "Edit an old message" lets `u` remove text you added. To type in old messages, choose "Edit an old message" in the menu.
 
-## The deck
+## The tree tab
 
-`:StrapsDeck` opens a new tab for the top-level chat above the chat in the current window, with every subagent under it. Run it again to return to that tab. In `:StrapsAgents`, `D` opens the deck that holds the agent under the cursor. `D` needs the `deck` option, and core's key legend does not list it.
+`:StrapsTree` opens a new tab for the top-level chat above the chat in the current window, with every subagent under it. Run it again to return to that tab. In `:StrapsAgents`, `D` opens the tree tab that holds the agent under the cursor. `D` needs the `tree` option, and core's key legend does not list it.
 
 ```
- fix the parser  ⟦ deck: fix the parser ⟧                                                    ◆ fix the parser 2/3   2/3
+ fix the parser  ⟦ tree: fix the parser ⟧                                                    ◆ fix the parser 2/3   2/3
 straps Sonnet 5 — balanced (default)                 ● running ┃▸ system prompt · 412 lines····························
 ▸ system prompt · 692 lines····································┃
 ━━━━⟦ you ⟧━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━           ┃▸ bash··················································
@@ -94,40 +94,40 @@ straps Sonnet 5 — balanced (default)                 ● running ┃▸ system
 ⟦ fix the parser ⟧ ████▆▆▆▆░░░░░░░░░░███▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ eval_lua 40s
  ⟦ read the tes… ⟧   █████▆▆▆▆▆▆▆▆▆▆     ⟧                                                      done 13s
  ⟦ patch lexer.… ⟧      █████▆▆▆▆▆▆▆▆▆╳███▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ read_file 38s
-straps://deck/2/timeline
+straps://tree/2/timeline
 ```
 
-**Layout.** The chat takes the left column and its subagents share a right column, when the screen has room for two 56-column chats and at least 8 rows beside the timeline. Otherwise each subagent gets a pane under the chat of `winminheight` rows (at least one) plus a winbar row, which `session_winbar = false` drops unless a `winbar` is set. The deck picks the layout when it opens and shows up to four subagents.
+**Layout.** The chat takes the left column and its subagents share a right column, when the screen has room for two 56-column chats and at least 8 rows beside the timeline. Otherwise each subagent gets a pane under the chat of `winminheight` rows (at least one) plus a winbar row, which `session_winbar = false` drops unless a `winbar` is set. The tree tab picks the layout when it opens and shows up to four subagents.
 
-**Pane reuse.** When no room is left, a subagent that needs you takes the pane of one that has finished, or of a running one when no finished pane exists, and a running subagent takes a finished one's pane. The deck does not reuse the pane you are in or a pane whose window has `winfixbuf`. When a subagent that needs you or is running has no pane, the timeline title counts it as `+N not shown`, unless you closed its pane. If you close a subagent's pane, it stays closed until that subagent runs again or needs you. A pane you close while its subagent needs you opens again at once. Layout changes never move the cursor.
+**Pane reuse.** When no room is left, a subagent that needs you takes the pane of one that has finished, or of a running one when no finished pane exists, and a running subagent takes a finished one's pane. The tree tab does not reuse the pane you are in or a pane whose window has `winfixbuf`. When a subagent that needs you or is running has no pane, the timeline title counts it as `+N not shown`, unless you closed its pane. If you close a subagent's pane, it stays closed until that subagent runs again or needs you. A pane you close while its subagent needs you opens again at once. Layout changes never move the cursor.
 
-**Small screens.** When the screen has too few rows, or a side-by-side deck's screen becomes too narrow for two 56-column chats, the deck keeps the chat, the timeline and the pane you are in, and closes the other panes.
+**Small screens.** When the screen has too few rows, or the screen becomes too narrow for a side-by-side tree tab's two 56-column chats, the tree tab keeps the chat, the timeline and the pane you are in, and closes the other panes.
 
-**Ending the deck.** Wiping the top-level chat closes the timeline; the deck stops managing the tab and leaves the tab and its other windows open for you to close. When the chat's window closes or moves to another tab, or "Start a new chat" replaces it, the deck closes the timeline, stops managing the tab and leaves the panes open. If you close only the timeline, `:StrapsDeck` opens it again.
+**When straps stops managing the tab.** Wiping the top-level chat closes the timeline; straps stops managing the tree tab and leaves the tab and its other windows open for you to close. When the chat's window closes or moves to another tab, or "Start a new chat" replaces it, straps closes the timeline, stops managing the tree tab and leaves the panes open. If you close only the timeline, `:StrapsTree` opens it again.
 
-**Timeline.** Each row is one chat. `█` is the model writing, `▆` is a tool call in that tool's color, `░` is time spent waiting on you, `╳` is a failed, denied or cancelled call (a call that straps never started after you stopped the run shows `╳` at the moment of the stop), and `⟧` marks where a run ended. Press `Enter` on a mark, or double-click it, to jump to that turn or tool call in the chat's pane. The timeline records runs that start after setup, and it keeps the newest 4000 model turns, tool calls and waits per chat. When a chat has no timing, its row says `no timing: hook removed` when `hook.on_progress` is removed, and `no timing: hook skips` when your hook has a different source and no event has arrived in this Neovim, and `no timing recorded in this Neovim` otherwise, such as for a chat whose runs all came before setup. The timeline buffer's filetype is `strapsdeck`; a `FileType strapsdeck` autocommand can change its keys and window options. During a run, the deck redraws the timeline when an event arrives or the bars move one column, and at least once a second. A layout pass that fails runs again every 5 seconds until it succeeds.
+**Timeline.** Each row is one chat. `█` is the model writing, `▆` is a tool call in that tool's color, `░` is time spent waiting on you, `╳` is a failed, denied or cancelled call (a call that straps never started after you stopped the run shows `╳` at the moment of the stop), and `⟧` marks where a run ended. Press `Enter` on a mark, or double-click it, to jump to that turn or tool call in the chat's pane. The timeline records runs that start after setup, and it keeps the newest 4000 model turns, tool calls and waits per chat. When a chat has no timing, its row says `no timing: hook removed` when `hook.on_progress` is removed, and `no timing: hook skips` when your hook has a different source and no event has arrived in this Neovim, and `no timing recorded in this Neovim` otherwise, such as for a chat whose runs all came before setup. The timeline buffer's filetype is `strapstimeline`; a `FileType strapstimeline` autocommand can change its keys and window options. During a run, the tree tab redraws the timeline when an event arrives or the bars move one column, and at least once a second. A layout pass that fails runs again every 5 seconds until it succeeds.
 
-**Resizing.** `<C-w>_` and `:resize` work until the deck sets the sizes again, which it does when:
-- a run in the tree starts or ends;
+**Resizing.** `<C-w>_` and `:resize` work until the tree tab sets the sizes again, which it does when:
+- a run of the top-level chat or one of its subagents starts or ends;
 - a subagent starts or stops needing you;
 - a window opens or closes in the tab;
 - a tab opens or closes;
 - the screen size or the `showtabline`, `laststatus`, `cmdheight`, `winheight`, `winminheight` or `winbar` option changes;
-- you enter a deck window while the tab has more panes than fit;
-- you run `:StrapsDeck` again.
+- you enter one of the tree tab's windows while the tab has more panes than fit;
+- you run `:StrapsTree` again.
 
-`<C-w>=` leaves the timeline's height alone. A `winheight` larger than the chat's height, or a `winwidth` that leaves the chat under 56 columns, resizes the deck's windows when you enter one, until the deck sets the sizes again.
+`<C-w>=` leaves the timeline's height alone. A `winheight` larger than the chat's height, or a `winwidth` that leaves the chat under 56 columns, resizes the tree tab's windows when you enter one, until the tree tab sets the sizes again.
 
-**Windows the deck did not open.** While a split you or straps opened is in the deck tab, such as a location list or a question, the deck changes no sizes and opens no pane. The same holds while the chat window shows anything other than the top-level chat, or a pane shows anything other than one of the tree's subagents, such as the top-level chat or a file you opened there with `:e`, or while you have moved one of the deck's windows out of the column or row the deck put it in, such as a pane moved with `<C-w>J`. Close a moved pane to end that freeze; that subagent's pane then reopens in place when there is room. Closing the moved chat window ends the deck. Close a moved timeline to end that freeze, then run `:StrapsDeck` to reopen it. While the chat window shows something other than the chat, `:StrapsDeck` from the chat opens a new deck and leaves the old tab as it is. A frozen deck still gives an existing pane to a subagent that needs you or is running, by the reuse rules above. Floating windows do not count.
+**Windows the tree tab did not open.** While a split you or straps opened is in the tree tab, such as a location list or a question, the tree tab changes no sizes and opens no pane. The same holds while the chat window shows anything other than the top-level chat, or a pane shows anything other than one of the top-level chat's subagents, such as the top-level chat or a file you opened there with `:e`, or while you have moved one of the tree tab's windows out of the column or row the tree tab put it in, such as a pane moved with `<C-w>J`. Close a moved pane to end that freeze; that subagent's pane then reopens in place when there is room. Closing the moved chat window makes straps stop managing the tree tab, as described above. Close a moved timeline to end that freeze, then run `:StrapsTree` to reopen it. While the chat window shows something other than the chat, `:StrapsTree` from the chat opens a new tree tab and leaves the old tab as it is. A frozen tree tab still gives an existing pane to a subagent that needs you or is running, by the reuse rules above. Floating windows do not count.
 
 **Limits.**
 - When one batch of calls holds a denied call and a failed call with the same tool name, the timeline can draw the bar on the wrong one of the two.
 - A turn that leaves no block, such as a reply with only hidden thinking, has no mark to jump to. `Enter` on it says so.
 - The bar for the last call in a batch includes the time straps spends waiting for diagnostics after it.
 - In a parallel batch, a call's bar runs from the start of the batch to its end, and a denied call there draws a bar ending in `╳`, because straps reports the call before it asks for permission.
-- The timeline's marks are ambiguous-width characters. With `ambiwidth=double`, rows overflow the window and their colors shift, and the deck keeps your `fillchars` because Neovim rejects its window borders. While a deck is open, Neovim rejects `:set ambiwidth=double` with E835; close the deck tab first. In `:StrapsAgents` with `ambiwidth=double`, the context gauge takes more cells than 8 and the heading strap can end one cell short.
+- The timeline's marks are ambiguous-width characters. With `ambiwidth=double`, rows overflow the window and their colors shift, and the tree tab keeps your `fillchars` because Neovim rejects its window borders. While a tree tab is open, Neovim rejects `:set ambiwidth=double` with E835; close the tree tab first. In `:StrapsAgents` with `ambiwidth=double`, the context gauge takes more cells than 8 and the heading strap can end one cell short.
 - Each agent keeps the lane color it first got until its top-level chat is wiped or its file renamed. Lane colors repeat once the colorscheme's distinct header colors run out: as early as the second row with `termguicolors` off, and with as few as two colors under some colorschemes with it on. A lane whose source color repeats or matches a state color is skipped, so a link you set on that `StrapsEyecandyLane` group does not show.
-- The deck checks for an ended wait every half second, and on each redraw of a chat's statusline, so a wait's end can be drawn up to half a second late. Two waits with no check between them draw as one. When no deck holds the chat and its statusline is not on screen, a wait is drawn ending at the next event straps reports.
+- The tree tab checks for an ended wait every half second, and on each redraw of a chat's statusline, so a wait's end can be drawn up to half a second late. Two waits with no check between them draw as one. When no tree tab holds the chat and its statusline is not on screen, a wait is drawn ending at the next event straps reports.
 - If you redefine `hook.on_progress`, forward each event to `require('straps_eyecandy.statusline').progress(ctx.bufnr, ev)`, or the timeline records nothing.
 
 ### Core behavior with a pane
@@ -144,14 +144,14 @@ When you have not set `tabline`, the plugin shows the tabs on the left. The plug
 
 | Glyph | Meaning |
 | --- | --- |
-| `◆` filled in the NEEDS YOU label's colors (`StrapsEyecandyNeeds`), or bold in DiagnosticWarn's color when that fill has less than 1.5:1 contrast with the tabline | A chat in that tree needs you |
-| `◆` in `Keyword`'s color, or `DiagnosticHint`'s | A chat in that tree is running |
+| `◆` filled in the NEEDS YOU label's colors (`StrapsEyecandyNeeds`), or bold in DiagnosticWarn's color when that fill has less than 1.5:1 contrast with the tabline | The chat or one of its subagents needs you |
+| `◆` in `Keyword`'s color, or `DiagnosticHint`'s | The chat or one of its subagents is running |
 | `∙` in `Comment`'s color | No run of the top-level chat has ended in this Neovim |
 | `⟧` in `DiagnosticOk`'s color | The top-level chat's last run finished |
 | `⟧` in `Comment`'s color | You stopped the top-level chat's last run |
 | `⟧` in `DiagnosticError`'s color | The top-level chat's last run ended any other way: it failed, stalled, returned a blank reply or hit a limit |
 
-With `termguicolors` on, any other glyph whose color has less than 3:1 contrast with the `TabLine` background is mixed toward black or white until it reaches 3:1. The `StrapsEyecandyTab*` groups copy the state colors when the colorscheme, `background` or `termguicolors` changes. The numbers at the far right are the running/total counts across every chat. When the chats do not fit, `+N` counts the ones left out, and the plugin drops the totals only when `+N` has no room. When the tabs do not fit, the plugin shortens their labels in the middle to no fewer than 12 cells, and with too many tabs `<N` and `N>` count the tabs left out on each side of the current one. Click a chat to switch to its deck. When it has no deck, straps focuses a window in this tab that shows the chat, or opens the chat in the current window. It opens a new tab instead when you are in a deck, in a floating or quickfix window, in a window with `winfixbuf`, or when changing the buffer would unload, delete or wipe the current one or need `!` to abandon its changes. Neovim's default `showtabline` is 1, which shows the tabline only with two or more tabs; 2 always shows it.
+With `termguicolors` on, any other glyph whose color has less than 3:1 contrast with the `TabLine` background is mixed toward black or white until it reaches 3:1. The `StrapsEyecandyTab*` groups copy the state colors when the colorscheme, `background` or `termguicolors` changes. The numbers at the far right are the running/total counts across every chat. When the chats do not fit, `+N` counts the ones left out, and the plugin drops the totals only when `+N` has no room. When the tabs do not fit, the plugin shortens their labels in the middle to no fewer than 12 cells, and with too many tabs `<N` and `N>` count the tabs left out on each side of the current one. Click a chat to switch to its tree tab. When it has no tree tab, straps focuses a window in this tab that shows the chat, or opens the chat in the current window. It opens a new tab instead when you are in a tree tab, in a floating or quickfix window, in a window with `winfixbuf`, or when changing the buffer would unload, delete or wipe the current one or need `!` to abandon its changes. Neovim's default `showtabline` is 1, which shows the tabline only with two or more tabs; 2 always shows it.
 
 ## Agents list
 

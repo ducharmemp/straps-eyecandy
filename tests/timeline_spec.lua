@@ -566,7 +566,7 @@ describe("timeline edge cases", function()
     assert.are.same({ "model", "tool" }, kind)
   end)
 
-  it("returns a span with no mark so the deck can say there is nothing to jump to", function()
+  it("returns a span with no mark so the tree tab can say there is nothing to jump to", function()
     local out = c.lua([[
       local state = require("straps.state")
       _G.thinking(0)

@@ -897,11 +897,11 @@ describe("menu", function()
       vim.notify = function(text) said[#said + 1] = text end
       local session = require("straps_eyecandy.session")
       session.notify("straps: short", vim.log.levels.WARN)
-      session.notify("straps: the deck has no room for the timeline", vim.log.levels.WARN)
+      session.notify("straps: the tree tab has no room for the timeline", vim.log.levels.WARN)
       return { said = said, room = vim.v.echospace - 1 }
     ]])
     assert.are.equal("straps: short", out.said[1])
-    assert.are.equal(1, out.said[2]:find("the deck", 1, true), out.said[2])
+    assert.are.equal(1, out.said[2]:find("the tree", 1, true), out.said[2])
     assert(vim.api.nvim_strwidth(out.said[2]) <= out.room, out.said[2])
   end)
 
