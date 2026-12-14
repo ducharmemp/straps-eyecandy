@@ -1,59 +1,160 @@
-*straps-eyecandy.txt*  A beginner-friendly interface for straps.nvim
+*straps-eyecandy.txt*  A home screen, menu and buttons for Straps
+
+                                                             *straps-eyecandy*
+Adds a home screen, menus, statusline buttons and mouse support, so you need
+less Vim knowledge to use Straps. An extension for Straps (|straps|).
+License: MIT.
 
 ==============================================================================
-SETUP                                                  *straps-eyecandy-setup*
+CONTENTS                                            *straps-eyecandy-contents*
 
-Use Neovim 0.12 with straps.nvim (straps.ui.add_decorator, and
-straps.ui.progress_info for the tree tab's timeline) and straps-render.nvim
-(renderer.ready). Configure both before EyeCandy. If straps-suite configures
-core and the renderer, call only EyeCandy's setup afterward.
->lua
+  1. Introduction ................................... |straps-eyecandy-intro|
+     Data and cost .................................. |straps-eyecandy-data|
+  2. Requirements and setup ....................... |straps-eyecandy-install|
+     Quick start ............................... |straps-eyecandy-quickstart|
+  3. Commands .................................... |straps-eyecandy-commands|
+  4. Options ....................................... |straps-eyecandy-config|
+  5. Keys ............................................ |straps-eyecandy-keys|
+  6. Header effects ............................... |straps-eyecandy-effects|
+  7. Tree tab ........................................ |straps-eyecandy-tree|
+  8. Tabline ...................................... |straps-eyecandy-tabline|
+  9. Agent dashboard ............................... |straps-eyecandy-agents|
+  10. Colors ...................................... |straps-eyecandy-colors|
+  11. Health check ................................ |straps-eyecandy-health|
+
+==============================================================================
+1. INTRODUCTION                                        *straps-eyecandy-intro*
+
+straps-eyecandy adds a home screen, menus, statusline buttons and mouse
+support to Straps, so you can start and follow sessions with less Vim
+knowledge.
+
+Cinch is the name Straps gives the agent in its message headers. A session
+is one Straps transcript buffer with Cinch; the screens of this extension
+call a session a "chat".
+
+                              *straps-eyecandy-data* *straps-eyecandy-privacy*
+straps-eyecandy makes no network requests of its own. The extension adds
+nothing to what Straps sends to your session's provider; it sends nothing
+itself and costs nothing on its own. |straps-privacy| lists what Straps sends.
+
+What the extension adds:
+
+- Home screen: opens when Neovim starts without a file. Start a session
+  ("Start a new chat"), return to one, sign in or take the tour.
+- Statusline buttons: show whether you are typing, Cinch is working, or
+  Cinch needs your permission or an answer, with buttons for what you can do
+  next. During a run they also show what Cinch is doing and for how long.
+- Menu: press <F2> or click `[Menu F2]`. Each action lists its Vim key or
+  command.
+- Colors: each speaker's header is a strap. A strap is a line of
+  box-drawing characters whose color shifts from one hue to another along
+  the line. File, command, web and subagent tools each have their own hue.
+  All hues come from your colorscheme.
+- Tour: |:StrapsTour| teaches seven actions in a practice buffer and sends
+  nothing.
+- Tree tab: |:StrapsTree| opens a tab with a session, its live subagents in
+  their own panes, and a timeline of what each one did and when.
+- Tabline: every top-level session with its state and how many of the
+  session and its subagents are running.
+- Agent dashboard: |:StrapsAgents| draws its rows with the same straps and
+  brackets as a session.
+
+==============================================================================
+2. REQUIREMENTS AND SETUP    *straps-eyecandy-setup* *straps-eyecandy-install*
+
+Requirements:                                   *straps-eyecandy-requirements*
+- Neovim 0.12 or newer.
+- Straps with `straps.ui.add_decorator`, and `straps.ui.progress_info` for
+  the tree tab's timeline. The published `main` branch has both.
+- straps-render.nvim with `ready()`, set up before straps-eyecandy. See
+  |straps-render|.
+
+straps-suite includes this extension as `extensions.eyecandy`
+(|straps-suite-eyecandy|) and turns it on by default when `extensions.render`
+is on. The suite calls `setup()` for you; pass options in
+`extensions.eyecandy`.
+
+`trynix` is a flake package that starts Neovim with straps-suite, which
+includes this extension. Without a key for TypeSafe, a third-party rating
+service, the suite's classifier denies every tool call it assesses; with a
+key it sends agent tool calls to TypeSafe, and some of them to Anthropic or
+OpenAI under your login. Enter the key with
+`read -rs TYPESAFE_API_KEY && export TYPESAFE_API_KEY` first. Then run: >sh
+    nix run github:ducharmemp/straps-suite#trynix
+<
+This repository's own `trynix` pins a Straps without
+`straps.ui.add_decorator` and stops at startup with "update straps.nvim for
+decorator support".
+Setup order: >lua
     require("straps").setup()
     require("straps-render").setup()
     require("straps_eyecandy").setup()
 <
-Options, each `true` by default:
+lazy.nvim: >lua
+    {
+      'ducharmemp/straps-eyecandy',
+      lazy = false,
+      dependencies = {
+        'ducharmemp/straps',
+        { 'ducharmemp/straps-render.nvim', main = 'straps-render',
+          opts = {} },
+      },
+      main = 'straps_eyecandy',
+      opts = {},
+    }
+<
+Keep your Straps spec with its `setup()` call; lazy.nvim runs it before this
+extension's setup.
 
-    headers       strap-shaped headers
-    colors        gradients, tool colors, filled statusline labels, and
-                  separate lane colors in the tree tab's timeline and
-                  :StrapsAgents
-    statusline    statusline buttons
-    keys          the keys in |straps-eyecandy-keys|
-    home          the home screen at startup; |:StrapsHome| still opens it
-    animate       the moving mark during a run, |straps-eyecandy-effects|, and
-                  the :StrapsAgents spinner. With it off, the tree tab's
-                  timeline redraws on its half-second check and when a run
-                  starts or ends, and the tabline redraws only on straps
-                  events, when you switch buffers or tabs, when a buffer is
-                  wiped and when a chat is renamed
-    tree          |:StrapsTree|, its timeline, and `D` in |:StrapsAgents|
-    tabline       the tabline in |straps-eyecandy-tabline|, when the 'tabline'
-                  option is empty
-    agents        the |:StrapsAgents| styling in |straps-eyecandy-agents|
+vim.pack (requires Neovim 0.12): >lua
+    vim.pack.add({
+      'https://github.com/ducharmemp/straps',
+      'https://github.com/ducharmemp/straps-render.nvim',
+      'https://github.com/ducharmemp/straps-eyecandy',
+    })
+    require('straps').setup()
+    require('straps-render').setup()
+    require('straps_eyecandy').setup()
+<
+Nixvim: add the flake inputs >nix
+    {
+      inputs.straps.url = "github:ducharmemp/straps";
+      inputs.straps-eyecandy.url = "github:ducharmemp/straps-eyecandy";
+    }
+<
+and in your Nixvim configuration: >nix
+    {
+      imports = [
+        inputs.straps.nixvimModules.default
+        inputs.straps-eyecandy.nixvimModules.default
+      ];
+      plugins.straps.enable = true;
+      plugins.straps-eyecandy.enable = true;
+      plugins.straps-eyecandy.settings = { };
+    }
+<
+The eyecandy package brings straps-render.nvim with it, and the module calls
+`require("straps-render").setup()` when the renderer is not ready yet.
+The module passes `plugins.straps-eyecandy.settings` to
+`require("straps_eyecandy").setup()`; see |straps-eyecandy-options|.
+
+After lazy.nvim or vim.pack installs the plugins, build the Straps
+tree-sitter parser, which straps-render.nvim needs (|straps-parser|), then
+restart Neovim. Straps' Nix package includes the parser.
+
+If render-markdown.nvim or another Markdown renderer is installed, remove
+`straps` from its file types.
+
+                                                  *straps-eyecandy-quickstart*
+Quick start ~
+Start Neovim without a file argument. The home screen opens. To give Cinch a
+model, choose "Sign in" or run |:StrapsLogin|, then choose "Start a new
+chat". Press <F2> at any time for the menu. |:StrapsHome| opens the home
+screen again.
 
 ==============================================================================
-HEADER EFFECTS                                       *straps-eyecandy-effects*
-
-Needs `headers` and `animate`. When several effects apply to one header, one
-is picked at random and kept until the list of possible effects changes. A
-chat with less than 52 columns for text gets plain headers.
-
-    ratchet       one notch per finished tool call since your message; the
-                  buckle stays open during a run whatever the effect
-    slack, taut   Cinch is thinking: the strap wobbles, then twangs tight at
-                  the first word or tool call
-    strain        a tool call has run for five seconds or more
-    stitches      a call failed or was denied; sewn up once the same tool
-                  succeeds
-    braid         subagents are running
-    tug of war    Cinch needs your permission; say yes and Cinch wins, say no
-                  and you win; core's modal prompts and policy consent
-                  requests show no winner
-    sag           your message has been empty for 30 seconds
-
-==============================================================================
-COMMANDS                                            *straps-eyecandy-commands*
+3. COMMANDS                                         *straps-eyecandy-commands*
 
 :StrapsHome                                                      *:StrapsHome*
     Open the home screen.
@@ -65,219 +166,402 @@ COMMANDS                                            *straps-eyecandy-commands*
     Learn the basics in a practice buffer. Sends nothing.
 
 :StrapsTree                                                      *:StrapsTree*
-    Open the tree tab for the top-level chat above the chat in the current
-    window. See |straps-eyecandy-tree|.
+    Open the tree tab for the top-level session above the session in the
+    current window. See |straps-eyecandy-tree|.
 
 ==============================================================================
-TREE TAB                                                *straps-eyecandy-tree*
+4. OPTIONS                  *straps-eyecandy-options* *straps-eyecandy-config*
 
-The tree tab holds a chat, up to four of its subagents in panes, and a
-timeline at the bottom. When the screen has room for two 56-column chats and 8
-rows beside the timeline, the chat takes the left column and the subagents
-share a right column. Otherwise each subagent gets a pane under the chat of
-'winminheight' rows (at least one) plus a winbar row, which
-`session_winbar = false` drops unless a 'winbar' is set. The tree tab picks
-the layout when it opens. Run |:StrapsTree| again to return to the tree tab.
+Each option is `true` by default. Set one to `false` to turn that feature
+off. `setup()` rejects unknown keys and values that are not booleans. Each
+option has a tag named straps-eyecandy-opt-{name}.
 
-When no room is left, a subagent that needs you takes the pane of one that has
-finished, or of a running one when none has finished, and a running subagent
-takes a finished one's pane. The tree tab does not reuse the pane you are in
-or a pane whose window has 'winfixbuf'. When a subagent that needs you or is
-running has no pane, the timeline title counts it as `+N not shown`, unless
-you closed its pane. A pane you close stays closed until that subagent runs
-again or needs you. A pane you close while its subagent needs you opens again
-at once. Layout changes never move the cursor.
+                                                 *straps-eyecandy-opt-headers*
+    headers       strap-shaped headers
+                                                  *straps-eyecandy-opt-colors*
+    colors        header gradients, tool colors, filled statusline labels,
+                  and separate lane colors in the tree tab's timeline and
+                  |:StrapsAgents|
+                                              *straps-eyecandy-opt-statusline*
+    statusline    statusline buttons
+                                                    *straps-eyecandy-opt-keys*
+    keys          the keys in |straps-eyecandy-keys|
+                                                    *straps-eyecandy-opt-home*
+    home          the home screen at startup; |:StrapsHome| still opens it
+                                                 *straps-eyecandy-opt-animate*
+    animate       the moving mark during a run, |straps-eyecandy-effects|
+                  (which also need `headers`), and the |:StrapsAgents|
+                  spinner. With it off, the tree tab's timeline redraws on
+                  its half-second check and when a run starts or ends,
+                  running rows in |:StrapsAgents| show a still glyph, and
+                  the tabline redraws only on Straps events, when you
+                  switch buffers or tabs, when a buffer is wiped and when a
+                  session is renamed
+                                                    *straps-eyecandy-opt-tree*
+    tree          |:StrapsTree|, its timeline, and `D` in |:StrapsAgents|
+                                                 *straps-eyecandy-opt-tabline*
+    tabline       the tabline in |straps-eyecandy-tabline|, when the
+                  'tabline' option is empty
+                                                  *straps-eyecandy-opt-agents*
+    agents        the |:StrapsAgents| styling in |straps-eyecandy-agents|
 
-With too few rows, or a side-by-side tree tab on a screen too narrow for two
-56-column chats, the tree tab keeps the chat, the timeline and the pane you
-are in, and closes the other panes.
-
-Wiping the top-level chat closes the timeline; straps stops managing the tree
-tab and leaves the tab and its other windows open for you to close. When the
-chat's window closes or moves to another tab, or "Start a new chat" replaces
-it, straps closes the timeline, stops managing the tree tab and leaves the
-panes open. If you close only the timeline, |:StrapsTree| opens it again.
-
-Timeline marks:
-
-    █             the model writing
-    ▆             a tool call, in the tool's color
-    ░             waiting on you
-    ╳             a failed, denied or cancelled call; a call straps never
-                  started after you stopped the run shows ╳ at the stop
-    ⟧             the end of a run
-
-<CR> or a double-click on a mark jumps to that turn or call in the chat's
-pane. The timeline records runs that start after setup and keeps the newest
-4000 model turns, tool calls and waits per chat. When a chat has no timing,
-its row says "no timing: hook removed" when `hook.on_progress` is removed and
-"no timing: hook skips" when your hook has a different source and no event has
-arrived in this Neovim, and "no timing recorded in this Neovim" otherwise,
-such as for a chat whose runs all came before setup. The timeline buffer's
-filetype is "strapstimeline"; a FileType autocommand for it can change its
-keys and window options. During a run, the tree tab redraws the timeline when
-an event arrives or the bars move one column, and at least once a second. A
-layout pass that fails runs again every 5 seconds until it succeeds.
-
-<C-w>_ and :resize last until the tree tab sets sizes again, which it does
-when: a run of the top-level chat or one of its subagents starts or ends; a
-subagent starts or stops needing you; a window opens or closes in the tab; a
-tab opens or closes; the screen size changes; the 'showtabline',
-'laststatus', 'cmdheight', 'winheight', 'winminheight' or 'winbar' option
-changes; you enter one of the tree tab's windows while the tab has more panes
-than fit; or you run :StrapsTree again. <C-w>= leaves the timeline height
-alone. A 'winheight' larger than the chat's height, or a
-'winwidth' that leaves the chat under 56 columns, resizes the tree tab's
-windows when you enter one, until the tree tab sets sizes again.
-
-While a split the tree tab did not open is in the tab, such as a location list
-or a question, the tree tab changes no sizes and opens no pane. The same holds
-while the chat window shows anything other than the top-level chat, or a pane
-shows anything other than one of the top-level chat's subagents, such as the
-top-level chat or a file you opened there with |:edit|, or while you have
-moved one of the tree tab's windows out of the column or row the tree tab put
-it in, such as a pane moved with <C-w>J. A frozen tree tab still gives an
-existing pane to a subagent that needs you or is running, by the reuse rules
-above. Floating windows do not count. Close a moved pane to end that freeze;
-that subagent's pane then reopens in place when there is room. Closing the
-moved chat window makes straps stop managing the tree tab, as described above.
-Close a moved timeline to end that freeze, then run |:StrapsTree| to reopen
-it. While the chat window shows something other than the chat, |:StrapsTree|
-from the chat opens a new tree tab and leaves the old tab as it is.
-
-Limits:
-- When one batch holds a denied call and a failed call with the same tool
-  name, the timeline can draw the bar on the wrong one of the two.
-- A turn that leaves no block, such as a reply with only hidden thinking, has
-  no mark to jump to. <CR> on it says so.
-- The bar for the last call in a batch includes the time straps waits for
-  diagnostics after it.
-- In a parallel batch, a call's bar runs from the start of the batch to its
-  end, and a denied call there draws a bar ending in ╳, because straps reports
-  the call before it asks for permission.
-- The marks are ambiguous-width characters. With 'ambiwidth' set to "double",
-  rows overflow the window and their colors shift, and the tree tab keeps your
-  'fillchars'. While a tree tab is open, Neovim rejects setting 'ambiwidth' to
-  "double" with E835; close the tree tab first. In |:StrapsAgents| with
-  "double", the context gauge takes more than 8 cells and the heading strap
-  can end one cell short.
-- Each agent keeps the lane color it first got until its top-level chat is
-  wiped or its file renamed. Lane colors repeat once the colorscheme's
-  distinct header colors run out: as early as the second row with
-  'termguicolors' off, and with as few as two colors under some colorschemes
-  with it on. A lane whose source color repeats or matches a state color is
-  skipped, so a link you set on that Lane group does not show.
-- The tree tab checks for an ended wait every half second and on each redraw
-  of a chat's statusline, so a wait's end can be drawn up to half a second
-  late. Two waits with no check between them draw as one. When no tree tab
-  holds the chat and its statusline is not on screen, a wait is drawn ending
-  at the next event straps reports.
-- If you redefine `hook.on_progress`, forward each event to
-  `require('straps_eyecandy.statusline').progress(ctx.bufnr, ev)`, or the
-  timeline records nothing.
-
-Each pane is a full chat window, so straps treats that subagent as an open
-chat. Opening a pane leaves the buffer unmodified. `set_findings` fills the
-location list of the pane, or of another window showing that subagent, and
-with `open = true` straps opens the list under that window. When another
-subagent takes a pane, a location list you built in that window stays. The
-since-you-left divider marks what arrives after you leave a pane you entered.
-A narrow pane narrows the waiting line and headers in that subagent's other
-windows. A pane shows the session winbar until you enter it and leave it;
-after that, its chat text fills that row, as in any straps split.
+Example: >lua
+    require("straps_eyecandy").setup({ home = false, animate = false })
+<
 
 ==============================================================================
-TABLINE                                              *straps-eyecandy-tabline*
+5. KEYS                                                 *straps-eyecandy-keys*
 
-When the 'tabline' option is empty, the plugin shows the tabs, then each
-top-level chat with the running/total count for the chat and its subagents
-and a glyph. The plugin takes the tabline back whenever 'tabline' becomes
-empty; set the `tabline = false` option to keep Neovim's built-in tabline.
-The glyphs:
-
-    ◆             the chat or one of its subagents is running, in Keyword's
-                  color, or DiagnosticHint's; filled in the NEEDS YOU label's
-                  colors when one needs you, or bold in DiagnosticWarn's color
-                  on the tabline when that fill has less than 1.5:1 contrast
-                  with the tabline
-    ∙             no run of the chat has ended in this Neovim, in Comment's
-                  color
-    ⟧             the chat's last run ended: DiagnosticOk when it finished,
-                  Comment when you stopped it, DiagnosticError when it ended
-                  any other way: failed, stalled, blank reply or a limit
-
-With 'termguicolors' on, any other glyph whose color has less than 3:1
-contrast with the TabLine background is mixed toward black or white until it
-reaches 3:1. The StrapsEyecandyTab groups copy the state colors when the
-colorscheme, 'background' or 'termguicolors' changes. Click a chat to switch
-to its tree tab. Without a tree tab, straps focuses a window in this tab that
-shows the chat, or opens the chat in the current window. It opens a new tab
-instead when you are in a tree tab, in a floating or quickfix window, in a
-window with 'winfixbuf', or when changing the buffer would unload, delete or
-wipe the current one or need ! to abandon its changes. The numbers at the
-right end are running/total counts across every chat, and +N counts the chats
-that do not fit. The plugin drops the totals only when +N has no room. When
-the tabs do not fit, the plugin shortens their labels in the middle to no
-fewer than 12 cells, and with too many tabs `<N` and `N>` count the tabs left
-out on each side of the current one. Neovim's default 'showtabline' is 1,
-which shows the tabline only with two or more tabs; 2 always shows it.
-
-==============================================================================
-AGENTS LIST                                           *straps-eyecandy-agents*
-
-|:StrapsAgents| draws each section heading as a strap, tree guides by depth,
-titles in ⟦ ⟧, a context gauge (with 60 or more text columns) and each state
-for live agents. Saved session rows and the key legend keep core's text. A
-closed fold ends with the number of rows it hides. Search matches and the
-cursor column follow core's text under the drawing. With the `tree` option,
-`D` opens the tree tab that holds the agent under the cursor; core's key
-legend does not list it. When you redefine `fn.agents_render`, the plugin
-leaves the list alone. The animation of running rows uses Neovim's
-experimental `nvim__redraw`.
-
-==============================================================================
-KEYS                                                    *straps-eyecandy-keys*
-
-In a chat:
+In a session:
 
     CTRL-S          send your message and stop typing
     <F2>            open the menu
-    i a o I A O     in old messages, jump to your message
-    u               undo, unless that would shorten the conversation
+    i a o I A O     in old messages, jump to your message and type there
+    u               undo, unless that would shorten the conversation above
+                    your message
 
-Keys you or straps mapped before the chat opened are kept. <F2> also opens the
-menu outside a chat. With `keys` on, typing never edits old messages unless
-you choose "Edit an old message" in the menu. Normal-mode edits and pastes
-still can.
+Keys that you or Straps mapped before the session opened are kept. <F2>
+also opens the menu outside a session.
 
-Custom statusline: >vim
+With `keys` on, typing never edits old messages: the first key you press
+there goes to your message. This includes keys you mapped yourself in Insert
+mode. Normal-mode edits and pastes can still change old messages. `u` brings
+back text you deleted, and "Edit an old message" lets `u` remove text you
+added. To type in old messages, choose "Edit an old message" in the menu.
+
+                                                *straps_eyecandy.statusline()*
+Custom statusline ~
+The extension leaves a custom statusline alone. Add its buttons with: >vim
     %{%v:lua.require'straps_eyecandy'.statusline()%}
 <
 
 ==============================================================================
-COLORS                                                *straps-eyecandy-colors*
+6. HEADER EFFECTS                                    *straps-eyecandy-effects*
+
+Needs `headers` and `animate`. Cinch's newest header and your message header
+show what Cinch is doing. When several effects apply to one header, one is
+picked at random and kept until the list of possible effects changes. A
+session with less than 52 columns for text gets plain headers. The `⟧`
+buckle stays open during a run whatever the effect, and flashes when it
+closes.
+
+ratchet ~
+    `⟦ Cinch   ═╪═╪═╪══`
+    One notch per finished tool call since your message, as many as fit.
+
+slack, taut ~
+    `⟦ Cinch   ═▔▔▔══▁▁▁══`
+    Cinch is thinking. The strap wobbles, then twangs tight at the first
+    word or tool call.
+
+strain ~
+    `⟦ Cinch   ═≈═≈≈══`
+    A tool call has run for five seconds or more. It shakes more until 30
+    seconds.
+
+stitches ~
+    `⟦ Cinch ⟧══╳  ╳══╫╫══`
+    A call failed or was denied. It is sewn up once the same tool succeeds.
+
+braid ~
+    `⟦ Cinch ⟧═╳═─═╳═─`
+    Subagents are running, in different colors when your colorscheme has
+    enough.
+
+tug of war ~
+    `⟦ you ⟧━━━◆═══⟦ Cinch ⟧`
+    Cinch needs your permission. It gets impatient, then naps. Say yes and
+    Cinch wins; say no and you win. Core's modal prompts and policy consent
+    requests show no winner.
+
+sag ~
+    `⟦ you ⟧ … ━━▂▂▁▁▂▂━━`
+    Your message has been empty for 30 seconds.
+
+==============================================================================
+7. TREE TAB                                             *straps-eyecandy-tree*
+
+|:StrapsTree| opens a new tab for the top-level session above the session
+in the current window, with every subagent under it. Run it again to return
+to that tab. In |:StrapsAgents|, `D` opens the tree tab that holds the agent
+under the cursor. `D` needs the `tree` option, and core's key legend does
+not list it.
+
+Layout ~
+The tree tab holds a session, up to four of its subagents in panes, and a
+timeline at the bottom. When the screen has room for two 56-column sessions
+and 8 rows beside the timeline, the session takes the left column and the
+subagents share a right column. Otherwise each subagent gets a pane under
+the session of 'winminheight' rows (at least one) plus a winbar row, which
+`session_winbar = false` drops unless a 'winbar' is set. The tree tab picks
+the layout when it opens.
+
+Pane reuse ~
+When no room is left, a subagent that needs you takes the pane of one that
+has finished, or of a running one when none has finished, and a running
+subagent takes a finished one's pane. The tree tab does not reuse the pane
+you are in or a pane whose window has 'winfixbuf'. When a subagent that
+needs you or is running has no pane, the timeline title counts it as
+`+N not shown`, unless you closed its pane. A pane you close stays closed
+until that subagent runs again or needs you. A pane you close while its
+subagent needs you opens again at once. Layout changes never move the
+cursor.
+
+Small screens ~
+With too few rows, or a side-by-side tree tab on a screen too narrow for two
+56-column sessions, the tree tab keeps the session, the timeline and the
+pane you are in, and closes the other panes.
+
+When Straps stops managing the tab ~
+Wiping the top-level session closes the timeline; Straps stops managing the
+tree tab and leaves the tab and its other windows open for you to close.
+When the session's window closes or moves to another tab, or "Start a new
+chat" replaces it, Straps closes the timeline, stops managing the tree tab
+and leaves the panes open. If you close only the timeline, |:StrapsTree|
+opens it again.
+
+Timeline ~
+Each row is one session. Marks:
+
+    █             the model writing
+    ▆             a tool call, in the tool's color
+    ░             waiting on you
+    ╳             a failed, denied or cancelled call; a call Straps never
+                  started after you stopped the run shows ╳ at the stop
+    ⟧             the end of a run
+
+<CR> or a double-click on a mark jumps to that turn or call in the
+session's pane. The timeline records runs that start after setup and keeps
+the newest 4000 model turns, tool calls and waits per session. When a
+session has no timing, its row says "no timing: hook removed" when
+`hook.on_progress` is removed, "no timing: hook skips" when your hook has a
+different source and no event has arrived in this Neovim, and "no timing
+recorded in this Neovim" otherwise, such as for a session whose runs all
+came before setup.
+
+The timeline buffer's filetype is "strapstimeline"; a |FileType| autocommand
+for it can change its keys and window options. During a run, the tree tab
+redraws the timeline when an event arrives or the bars move one column, and
+at least once a second. A layout pass that fails runs again every 5 seconds
+until it succeeds.
+
+Resizing ~
+<C-w>_ and |:resize| last until the tree tab sets sizes again, which it does
+when:
+- a run of the top-level session or one of its subagents starts or ends;
+- a subagent starts or stops needing you;
+- a window opens or closes in the tab;
+- a tab opens or closes;
+- the screen size changes, or the 'showtabline', 'laststatus', 'cmdheight',
+  'winheight', 'winminheight' or 'winbar' option changes;
+- you enter one of the tree tab's windows while the tab has more panes than
+  fit;
+- you run |:StrapsTree| again.
+
+<C-w>= leaves the timeline height alone. A 'winheight' larger than the
+session's height, or a 'winwidth' that leaves the session under 56 columns,
+resizes the tree tab's windows when you enter one, until the tree tab sets
+sizes again.
+
+Windows the tree tab did not open ~
+While a split the tree tab did not open is in the tab, such as a location
+list or a question, the tree tab changes no sizes and opens no pane. The
+same holds while:
+- the session window shows anything other than the top-level session;
+- a pane shows anything other than one of the top-level session's
+  subagents, such as the top-level session or a file you opened there with
+  |:edit|;
+- you have moved one of the tree tab's windows out of the column or row the
+  tree tab put it in, such as a pane moved with <C-w>J.
+
+A frozen tree tab still gives an existing pane to a subagent that needs you
+or is running, by the reuse rules above. Floating windows do not count.
+Close a moved pane to end that freeze; that subagent's pane then reopens in
+place when there is room. Closing the moved session window makes Straps stop
+managing the tree tab, as described above. Close a moved timeline to end
+that freeze, then run |:StrapsTree| to reopen it. While the session window
+shows something other than the session, |:StrapsTree| from the session
+opens a new tree tab and leaves the old tab as it is.
+
+Core behavior with a pane ~
+Each subagent pane is a full session window, so Straps treats that subagent
+the way it treats any session you have open, the same as a session you open
+with <CR> in |:StrapsAgents|. Opening a pane adds the subagent's message
+area and leaves the buffer unmodified.
+- Findings: `set_findings` fills the location list of the pane, or of
+  another window showing that subagent. With `open = true`, Straps opens
+  the list under that window. When another subagent takes a pane, a
+  location list you built in that window stays.
+- Since you left: the `── since you left ──` divider marks what arrives
+  after you leave a pane you entered.
+- Width: a narrow pane narrows the waiting line and headers in that
+  subagent's other windows.
+- Winbar: a pane shows the session winbar until you enter it and leave it;
+  after that, its session text fills that row, as in any Straps split.
+
+Limits ~
+- When one batch holds a denied call and a failed call with the same tool
+  name, the timeline can draw the bar on the wrong one of the two.
+- A turn that leaves no block, such as a reply with only hidden thinking,
+  has no mark to jump to. <CR> on it says so.
+- The bar for the last call in a batch includes the time Straps waits for
+  diagnostics after it.
+- In a parallel batch, a call's bar runs from the start of the batch to its
+  end, and a denied call there draws a bar ending in ╳, because Straps
+  reports the call before it asks for permission.
+- The marks are ambiguous-width characters. With 'ambiwidth' set to
+  "double", rows overflow the window and their colors shift, and the tree
+  tab keeps your 'fillchars' because Neovim rejects its window borders.
+  While a tree tab is open, Neovim rejects setting 'ambiwidth' to "double"
+  with E835; close the tree tab first. In |:StrapsAgents| with "double", the
+  context gauge takes more than 8 cells and the heading strap can end one
+  cell short.
+- Each agent keeps the lane color it first got until its top-level session
+  is wiped or its file renamed. Lane colors repeat once the colorscheme's
+  distinct header colors run out: as early as the second row with
+  'termguicolors' off, and with as few as two colors under some
+  colorschemes with it on. A lane whose source color repeats or matches a
+  state color is skipped, so a link you set on that `StrapsEyecandyLane`
+  group does not show.
+- The tree tab checks for an ended wait every half second and on each
+  redraw of a session's statusline, so a wait's end can be drawn up to half
+  a second late. Two waits with no check between them draw as one. When no
+  tree tab holds the session and its statusline is not on screen, a wait is
+  drawn ending at the next event Straps reports.
+- If you redefine `hook.on_progress`, forward each event to
+  `require('straps_eyecandy.statusline').progress(ctx.bufnr, ev)`, or the
+  timeline records nothing.
+
+==============================================================================
+8. TABLINE                                           *straps-eyecandy-tabline*
+
+When the 'tabline' option is empty, the extension shows the tabs on the
+left, then each top-level session on the right with the running/total count
+for the session and its subagents and a glyph. The extension takes the
+tabline back whenever 'tabline' becomes empty; set the `tabline = false`
+option to keep Neovim's built-in tabline. The glyphs:
+
+    ◆   the session or one of its subagents needs you: filled in the NEEDS
+        YOU label's colors (StrapsEyecandyNeeds), or bold in
+        DiagnosticWarn's color when that fill has less than 1.5:1 contrast
+        with the tabline
+    ◆   the session or one of its subagents is running: in Keyword's color,
+        or DiagnosticHint's
+    ∙   no run of the top-level session has ended in this Neovim, in
+        Comment's color
+    ⟧   the last run of the top-level session ended: DiagnosticOk when it
+        finished, Comment when you stopped it, DiagnosticError when it ended
+        any other way (it failed, stalled, returned a blank reply or hit a
+        limit)
+
+With 'termguicolors' on, any other glyph whose color has less than 3:1
+contrast with the TabLine background is mixed toward black or white until it
+reaches 3:1. The StrapsEyecandyTab groups copy the state colors when the
+colorscheme, 'background' or 'termguicolors' changes.
+
+The numbers at the right end are running/total counts across every session.
+When the sessions do not fit, +N counts the ones left out, and the extension
+drops the totals only when +N has no room. When the tabs do not fit, the
+extension shortens their labels in the middle to no fewer than 12 cells, and
+with too many tabs `<N` and `N>` count the tabs left out on each side of the
+current one.
+
+Click a session to switch to its tree tab. Without a tree tab, Straps
+focuses a window in this tab that shows the session, or opens the session
+in the current window. It opens a new tab instead when you are in a tree
+tab, in a floating or quickfix window, in a window with 'winfixbuf', or when
+changing the buffer would unload, delete or wipe the current one or need !
+to abandon its changes.
+
+Neovim's default 'showtabline' is 1, which shows the tabline only with two
+or more tabs; 2 always shows it.
+
+==============================================================================
+9. AGENT DASHBOARD                                    *straps-eyecandy-agents*
+
+With `agents` on, |:StrapsAgents| draws each live agent's row over core's
+text: each section heading as a strap, tree guides by depth, each title in
+⟦ ⟧, a context gauge such as `═══╸      50%` when the window has at least 60
+text columns, and the state. Saved session rows and the key legend keep
+core's text. A closed fold ends with the number of rows it hides.
+
+Search matches and the cursor column follow core's text under the drawing,
+so a match can highlight cells that do not line up with the drawn title.
+With the `tree` option, `D` opens the tree tab that holds the agent under
+the cursor; core's key legend does not list it. When you redefine
+|fn.agents_render|, the extension leaves the list alone. The animation of
+running rows uses Neovim's experimental `nvim__redraw`.
+
+==============================================================================
+10. COLORS                                            *straps-eyecandy-colors*
+  *hl-StrapsEyecandyYou1* *hl-StrapsEyecandyCinch1* *hl-StrapsEyecandyNotice1*
+                                                    *hl-StrapsEyecandySystem1*
+                          *hl-StrapsEyecandyHeat1* *hl-StrapsEyecandyMarkText*
+                       *hl-StrapsEyecandyToolRead* *hl-StrapsEyecandyToolEdit*
+                      *hl-StrapsEyecandyToolDelete* *hl-StrapsEyecandyToolRun*
+                       *hl-StrapsEyecandyToolWeb* *hl-StrapsEyecandyToolAgent*
+                         *hl-StrapsEyecandyTyping* *hl-StrapsEyecandyCommands*
+   *hl-StrapsEyecandyWorking* *hl-StrapsEyecandyNeeds* *hl-StrapsEyecandyWait*
+                         *hl-StrapsEyecandyWorkingFg* *hl-StrapsEyecandyEndOk*
+                              *hl-StrapsEyecandyFail* *hl-StrapsEyecandyMuted*
+                   *hl-StrapsEyecandyGaugeOkFg* *hl-StrapsEyecandyGaugeWarnFg*
+                       *hl-StrapsEyecandyGaugeFullFg* *hl-StrapsEyecandyLane1*
+                    *hl-StrapsEyecandyTabWait* *hl-StrapsEyecandyTabWorkingFg*
+                        *hl-StrapsEyecandyTabEndOk* *hl-StrapsEyecandyTabFail*
+                                                   *hl-StrapsEyecandyTabMuted*
+      *hl-StrapsEyecandyButton* *hl-StrapsEyecandyText* *hl-StrapsEyecandyKey*
+                       *hl-StrapsEyecandyMenuTalk* *hl-StrapsEyecandyMenuLook*
+                    *hl-StrapsEyecandyMenuChange* *hl-StrapsEyecandyMenuLearn*
+                            *hl-StrapsEyecandyMark* *hl-StrapsEyecandyGaugeOk*
+                     *hl-StrapsEyecandyGaugeWarn* *hl-StrapsEyecandyGaugeFull*
 
 Link any of these groups to change it:
 
     StrapsEyecandyYou1 .. You8          your header, left to right
     StrapsEyecandyCinch1 .. Cinch8      Cinch's header
     StrapsEyecandyNotice1 .. Notice8    other agents' and harness headers
+    StrapsEyecandySystem1 .. System8    system message headers
     StrapsEyecandyHeat1 .. Heat8        strain and torn straps
     StrapsEyecandyMarkText              the tug of war knot
     StrapsEyecandyToolRead, ToolEdit, ToolDelete, ToolRun, ToolWeb, ToolAgent
     StrapsEyecandyTyping, Commands, Working, Needs      statusline labels
     StrapsEyecandyWait, WorkingFg, EndOk, Fail
-                                        states in the timeline and agents
-                                        list
-    StrapsEyecandyMuted                 dim text: header counts, menu keys,
-                                        home details, and ended states
-    StrapsEyecandyGaugeOkFg, GaugeWarnFg, GaugeFullFg   agents-list gauge
-    StrapsEyecandyLane1 .. Lane9        timeline rows and agents-list titles
+                                        states in the timeline and agent
+                                        dashboard
+    StrapsEyecandyMuted                 dim text: header counts, commands in
+                                        the menu, home details, and ended
+                                        states
+    StrapsEyecandyGaugeOkFg, GaugeWarnFg, GaugeFullFg   agent dashboard gauge
+    StrapsEyecandyLane1 .. Lane9        timeline rows, agent dashboard titles
     StrapsEyecandyTabWait               the needs-you glyph; links to Needs
                                         unless its fill blends into TabLine
     StrapsEyecandyTabWorkingFg, TabEndOk, TabFail, TabMuted
                                         tabline glyphs, on the tabline's color
+    StrapsEyecandyButton                statusline buttons; links to PmenuSel
+    StrapsEyecandyText                  statusline text; links to StatusLine
+    StrapsEyecandyKey                   keys on the home screen and in the
+                                        menu, and the tour card's last line;
+                                        links to Special
+    StrapsEyecandyMenuTalk, MenuLook, MenuChange, MenuLearn
+                                        menu section names and home screen
+                                        headings (MenuTalk); link to
+                                        Function, Keyword, String, Constant
+    StrapsEyecandyMark                  the moving strap in the statusline;
+                                        Special's color on the statusline
+    StrapsEyecandyGaugeOk, GaugeWarn, GaugeFull
+                                        statusline context gauge (below 60%,
+                                        from 60%, from 85%) and the ratchet's
+                                        done text (GaugeOk); DiagnosticOk,
+                                        DiagnosticWarn and DiagnosticError
+                                        colors on the statusline
 
-Run |:checkhealth| straps_eyecandy to check the setup.
+==============================================================================
+11. HEALTH CHECK                                      *straps-eyecandy-health*
 
- vim:tw=78:ft=help:norl:
+Run `:checkhealth straps_eyecandy` to check the setup. It reports whether
+straps-render.nvim is ready, each option's value, whether the headers,
+statusline buttons, tabline and |:StrapsAgents| styling are active, whether
+the tree tab's timeline receives run progress, and whether 'termguicolors'
+is on.
+
+ vim:tw=78:ts=8:ft=help:norl:
