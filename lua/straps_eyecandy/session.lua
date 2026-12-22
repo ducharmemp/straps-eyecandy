@@ -78,6 +78,14 @@ function M.needs_you(buf)
     or M.needs_answer(buf))
 end
 
+function M.failed(attrs)
+  return attrs.is_error == true or type(attrs.exit) == "number" and attrs.exit ~= 0
+end
+
+function M.blocked(buf)
+  return M.needs_you(buf) or M.needs_permission(buf)
+end
+
 function M.parent(buf)
   local parent = vim.b[buf].straps_parent
   if type(parent) == "number" and parent ~= buf and M.is(parent) then return parent end

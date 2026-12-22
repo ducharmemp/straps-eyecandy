@@ -1,5 +1,8 @@
 local highlights = require("straps_eyecandy.highlights")
 local session = require("straps_eyecandy.session")
+local config = require("straps_eyecandy.config")
+local buckle = require("straps_eyecandy.buckle")
+local rack = require("straps_eyecandy.rack")
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace("straps_eyecandy_home")
@@ -16,6 +19,8 @@ local logo = {
   "╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚══════╝",
 }
 local BODY = 49
+local TITLE, TIME = 22, 10
+local LOGO_ROWS, LETTER_ROWS = 36, 26
 local tips = {
   "Press F2 to see everything you can do.",
   "Changed your mind? You can stop Cinch any time.",
@@ -52,15 +57,16 @@ local function sessions()
   for _, item in ipairs(require("straps.state").list_sessions()) do
     if #out == 5 then break end
     local title = vim.trim(ui.display_text(item.summary or item.name))
-    if vim.fn.strdisplaywidth(title) > 34 then title = vim.fn.strcharpart(title, 0, 33) .. "…" end
-    out[#out + 1] = { path = item.path, title = title, when = ui._relative_time and ui._relative_time(item.mtime) or "" }
+    title = vim.trim(require("straps_eyecandy.timeline").fit(title, TITLE))
+    out[#out + 1] = { path = item.path, title = title, strap = rack.strap(item.path), when = ui._relative_time and ui._relative_time(item.mtime) or "" }
   end
   return out
 end
 
 local function draw(buf, recent)
   local win = vim.fn.bufwinid(buf)
-  if win == -1 then return end
+  if win == -1 then win = vim.fn.win_findbuf(buf)[1] end
+  if not win then return end
   local selected = chosen[buf] and chosen[buf](api.nvim_win_get_cursor(win)[1]) or "n"
   local pad = (" "):rep(math.max(0, math.floor((api.nvim_win_get_width(win) - BODY) / 2)))
   local lines, marks, rows = {}, {}, {}
@@ -82,16 +88,28 @@ local function draw(buf, recent)
     marks[#marks + 1] = { #lines - 1, #pad, #pad + #text, "StrapsEyecandyMenuTalk" }
   end
 
+  local logo_at, strap_at
+  local function start_chat()
+    local at = strap_at and vim.fn.screenpos(0, strap_at, #pad + 1)
+    if not session.new_chat() then return end
+    if at and config.values.animate then require("straps_eyecandy.fasten").play(at.row, at.col, bands) end
+  end
+
   line("")
-  if api.nvim_win_get_height(win) >= 26 then
+  if api.nvim_win_get_height(win) >= LOGO_ROWS and vim.o.termguicolors then
+    logo_at = #lines
+    for _ = 1, buckle.HEIGHT do line("") end
+    rainbow(("━"):rep(18) .. "⟦  straps   ⟧" .. ("━"):rep(18))
+  elseif api.nvim_win_get_height(win) >= LETTER_ROWS then
     for _, text in ipairs(logo) do rainbow(text) end
     rainbow(("━"):rep(22) .. "⟦═══⟧" .. ("━"):rep(22))
   else
     rainbow(("━"):rep(18) .. "⟦  straps   ⟧" .. ("━"):rep(18))
   end
+  strap_at = #lines
   line("")
   heading("What would you like to do?")
-  action("n", "Start a new chat", "", session.new_chat)
+  action("n", "Start a new chat", "", start_chat)
   local latest = recent and recent[1]
   if latest then
     action("r", "Go back to your last chat", "", function() session.resume(latest.path) end)
@@ -106,7 +124,17 @@ local function draw(buf, recent)
     line("")
     heading("Recent chats")
     for i, item in ipairs(recent) do
-      action(tostring(i), item.title, item.when, function() session.resume(item.path) end)
+      local strap = ""
+      for _, chunk in ipairs(item.strap) do strap = strap .. chunk[1] end
+      local time = (" "):rep(TIME - vim.fn.strdisplaywidth(item.when)) .. item.when
+      local detail = strap .. (" "):rep(rack.MAX - #item.strap + 1) .. time
+      action(tostring(i), item.title, detail, function() session.resume(item.path) end)
+      local byte = #lines[#lines] - #detail
+      marks[#marks][2] = byte + #strap
+      for _, chunk in ipairs(item.strap) do
+        marks[#marks + 1] = { #lines - 1, byte, byte + #chunk[1], chunk[2] }
+        byte = byte + #chunk[1]
+      end
     end
   end
   line("")
@@ -119,6 +147,8 @@ local function draw(buf, recent)
   local placed = {}
   for lnum, row in pairs(rows) do placed[lnum + above] = row end
   rows = placed
+  strap_at = strap_at + above
+  logo_at = logo_at and logo_at + above
 
   vim.bo[buf].modifiable = true
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -127,6 +157,7 @@ local function draw(buf, recent)
   for _, mark in ipairs(marks) do
     api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], { end_col = mark[3], hl_group = mark[4] })
   end
+  if logo_at then buckle.place(buf, logo_at, pad) else buckle.stop() end
   for lhs in pairs(vim.b[buf].straps_eyecandy_keys or {}) do pcall(vim.keymap.del, "n", lhs, { buffer = buf }) end
   local used = {}
   for _, row in pairs(rows) do
@@ -142,24 +173,42 @@ local function draw(buf, recent)
   local pressed
   vim.keymap.set("n", "<LeftMouse>", function()
     local pos = vim.fn.getmousepos()
-    pressed = pos.winid == win and pos.column > #pad and pos.line or nil
+    local inside = vim.list_contains(vim.fn.win_findbuf(buf), pos.winid) and pos.column > #pad
+    pressed = inside and { win = pos.winid, line = pos.line } or nil
     return "<LeftMouse>"
   end, { buffer = buf, nowait = true, expr = true })
   vim.keymap.set("n", "<LeftRelease>", function()
     local pos = vim.fn.getmousepos()
-    local row = pos.winid == win and pos.line == pressed and rows[pos.line]
+    local same = pressed and pos.winid == pressed.win and pos.line == pressed.line
+    local row = same and rows[pos.line]
+    if logo_at and same and pos.line > logo_at and pos.line <= logo_at + buckle.HEIGHT then buckle.spin() end
     pressed = nil
     if not row then return end
     row.run()
     local opened = api.nvim_get_current_buf()
     if opened == buf then return end
     local extra = { "<2-LeftMouse>", "<3-LeftMouse>", "<LeftMouse>" }
-    for _, lhs in ipairs(extra) do pcall(vim.keymap.set, { "n", "i" }, lhs, "<Nop>", { buffer = opened }) end
+    local kept = {}
+    vim.b[opened].straps_eyecandy_opening = true
+    for _, mode in ipairs({ "n", "i" }) do
+      for _, lhs in ipairs(extra) do
+        local before = vim.fn.maparg(lhs, mode, false, true)
+        kept[#kept + 1] = { mode = mode, lhs = lhs, before = before.buffer == 1 and before or nil }
+        pcall(vim.keymap.set, mode, lhs, "<Nop>", { buffer = opened })
+      end
+    end
     vim.defer_fn(function()
-      for _, lhs in ipairs(extra) do pcall(vim.keymap.del, { "n", "i" }, lhs, { buffer = opened }) end
+      if not api.nvim_buf_is_valid(opened) then return end
+      for _, key in ipairs(kept) do
+        pcall(vim.keymap.del, key.mode, key.lhs, { buffer = opened })
+        if key.before then api.nvim_buf_call(opened, function() vim.fn.mapset(key.mode, false, key.before) end) end
+      end
+      vim.b[opened].straps_eyecandy_opening = nil
+      local critter = package.loaded["straps_eyecandy.critter"]
+      if critter then critter.map_clicks(opened) end
     end, 500)
   end, { buffer = buf, nowait = true })
-  vim.keymap.set("n", "i", session.new_chat, { buffer = buf, nowait = true })
+  vim.keymap.set("n", "i", start_chat, { buffer = buf, nowait = true })
   vim.keymap.set("n", "<F2>", function() require("straps_eyecandy.menu").open() end, { buffer = buf, nowait = true })
   for lnum, row in pairs(rows) do
     if row.key == selected then api.nvim_win_set_cursor(win, { lnum, #pad + 3 }) end
@@ -194,6 +243,7 @@ function M.open()
     vim.wo[win][0][name] = value
   end
   local recent
+  buckle.forget()
   draw(buf, nil)
   vim.schedule(function()
     if not api.nvim_buf_is_valid(buf) then return end
@@ -204,8 +254,16 @@ function M.open()
   api.nvim_create_autocmd({ "VimResized", "WinResized" }, { group = group, callback = function()
     if api.nvim_buf_is_valid(buf) then draw(buf, recent) end
   end })
+  function M.recolor()
+    vim.schedule(function()
+      buckle.forget()
+      if api.nvim_buf_is_valid(buf) then draw(buf, recent) end
+    end)
+  end
+  api.nvim_create_autocmd("ColorScheme", { group = group, callback = M.recolor })
+  api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "termguicolors", "background" }, callback = M.recolor })
   api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, callback = function()
-    chosen[buf] = nil
+    chosen[buf], M.recolor = nil, nil
     vim.schedule(function() pcall(api.nvim_del_augroup_by_id, group) end)
   end })
   return buf

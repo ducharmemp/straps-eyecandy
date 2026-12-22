@@ -2201,6 +2201,449 @@ describe("tree tab timeline", function()
   end)
 end)
 
+describe("moving along the timeline", function()
+  after_each(function() c.stop() end)
+
+  local function record(size)
+    start(size or { 140, 40 }, 2)
+    c.lua([[
+      local timeline, state = require("straps_eyecandy.timeline"), require("straps.state")
+      _G.clock = 0
+      timeline.now = function() return _G.clock end
+      _G.ev = function(buf, ms, type, extra) _G.clock = ms timeline.event(buf, vim.tbl_extend("force", { type = type }, extra or {})) end
+      local function call(buf, id, name, from, to)
+        state.append(buf, "assistant", nil, ("text\n"):rep(60))
+        _G.ev(buf, from - 100, "thinking")
+        state.append(buf, "tool_use", { id = id, name = name }, "{}")
+        _G.ev(buf, from, "tool", { name = name })
+        _G.ev(buf, to, "tool_done", { name = name, is_error = false })
+      end
+      call(_G.s, "a", "grep", 100, 5000)
+      call(_G.s, "b", "bash", 5000, 9900)
+      state.append(_G.s, "assistant", nil, ("text\n"):rep(60))
+      _G.ev(_G.s, 10000, "done", { reason = "ok" })
+      local kid = _G.kids[1]
+      call(kid, "k", "read_file", 100, 9900)
+      state.append(kid, "assistant", nil, ("text\n"):rep(60))
+      _G.ev(kid, 10000, "done", { reason = "ok" })
+      _G.row_of = function(buf, id)
+        for _, block in ipairs(state.list_blocks(buf)) do if block.attrs and block.attrs.id == id then return block.marker_lnum end end
+      end
+      _G.pane = function(buf)
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if vim.api.nvim_win_get_buf(win) == buf then return win end end
+      end
+      _G.top = function(buf) return vim.fn.line("w0", _G.pane(buf)) end
+      _G.views = function()
+        local out = {}
+        for i, buf in ipairs({ _G.s, _G.kids[1], _G.kids[2] }) do out[i] = vim.api.nvim_win_call(_G.pane(buf), vim.fn.winsaveview) end
+        return out
+      end
+    ]])
+    open()
+    c.lua([[local d = _G.tree()
+      for _, buf in ipairs({ _G.s, _G.kids[1] }) do vim.api.nvim_win_set_cursor(_G.pane(buf), { vim.api.nvim_buf_line_count(buf), 0 }) end]])
+    c.settle(100)
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().timeline_win) vim.api.nvim_win_set_cursor(0, { 2, 0 })]])
+    c.settle(100)
+    c.lua([[_G.before = _G.views()]])
+  end
+  local function to(part, row)
+    c.lua([[local part, row = ...
+      local d = _G.tree()
+      local col = d.view.label + 1 + math.floor(d.view.bars * part)
+      vim.api.nvim_win_set_cursor(d.timeline_win, { row, vim.fn.virtcol2col(d.timeline_win, row, col + 1) - 1 })]], part, row or 2)
+    c.settle(100)
+  end
+  local function at(name) return c.lua("return " .. name) end
+
+  it("scrolls every pane to what its chat did then, and puts the views back when you leave", function()
+    record()
+    to(0.2)
+    assert.are.equal(at([[_G.row_of(_G.s, "a")]]), at("_G.top(_G.s)"))
+    assert.are.equal(at([[_G.row_of(_G.kids[1], "k")]]), at("_G.top(_G.kids[1])"))
+    assert.are.same(at("_G.before[3]"), at("_G.views()[3]"))
+    to(0.7)
+    assert.are.equal(at([[_G.row_of(_G.s, "b")]]), at("_G.top(_G.s)"))
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.same(at("_G.before"), at("_G.views()"))
+  end)
+
+  it("puts every pane back when another buffer takes the timeline's window", function()
+    for _, command in ipairs({ "enew", "edit notes.txt" }) do
+      record()
+      to(0.2)
+      assert.are_not.equal(at("_G.before[1].topline"), at("_G.top(_G.s)"))
+      c.lua([[vim.cmd(...)]], command)
+      c.settle(200)
+      for i, buf in ipairs({ "_G.s", "_G.kids[1]" }) do
+        assert.are.equal(at("_G.before[" .. i .. "].lnum"), at("vim.api.nvim_win_get_cursor(_G.pane(" .. buf .. "))[1]"), command)
+        assert.are.equal(at("_G.before[" .. i .. "].topline"), at("_G.top(" .. buf .. ")"), command)
+      end
+      if command == "enew" then c.stop() end
+    end
+  end)
+
+  it("puts every cursor back when the timeline closes while you look back", function()
+    for _, code in ipairs({ [[vim.cmd("quit")]], [[require("straps_eyecandy").setup({ tree = false })]] }) do
+      record()
+      to(0.2)
+      c.lua("_G.w = { _G.pane(_G.s), _G.pane(_G.kids[1]) } _G.scrubbed = vim.api.nvim_win_get_cursor(_G.w[1])[1] " .. code)
+      c.settle(200)
+      assert.are_not.equal(at("_G.before[1].lnum"), at("_G.scrubbed"))
+      for i = 1, 2 do
+        local win = "_G.w[" .. i .. "]"
+        assert.are.equal(at("_G.before[" .. i .. "].lnum"), at("vim.api.nvim_win_is_valid(" .. win .. ") and vim.api.nvim_win_get_cursor(" .. win .. ")[1]"), code)
+      end
+      if code:find("quit", 1, true) then c.stop() end
+    end
+  end)
+
+  it("scrolls nothing on a redraw or on a move to another row in the same column", function()
+    record()
+    to(0.2)
+    c.lua([[vim.api.nvim_win_call(_G.pane(_G.s), function() vim.cmd("normal! gg") end)]])
+    c.input("j")
+    c.input("k")
+    c.lua([[vim.b[_G.tree().timeline_buf].straps_eyecandy_drawn = "" require("straps_eyecandy.tree").draw(_G.tree())]])
+    c.settle(100)
+    assert.are.equal(1, at("_G.top(_G.s)"))
+  end)
+
+  it("keeps the cursor in its cell when the bars before it change", function()
+    record()
+    to(0.7)
+    local offset = at([[require("straps_eyecandy.scrub").offset(_G.tree().timeline_win)]])
+    c.lua([[local timeline = require("straps_eyecandy.timeline")
+      local cells = timeline.cells
+      timeline.cells = function(...) local out = cells(...) for i = 1, 20 do out[i] = { " " } end return out end
+      require("straps_eyecandy.tree").draw(_G.tree())]])
+    assert.are.equal(offset, at([[require("straps_eyecandy.scrub").offset(_G.tree().timeline_win)]]))
+  end)
+
+  it("stays in the message you are writing when text arrives while you look back", function()
+    record()
+    to(0.2)
+    c.lua([[local state = require("straps.state") for _ = 1, 6 do state.append(_G.s, "assistant", nil, "more\ntext") end]])
+    c.settle(100)
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.same({ true, 0 }, at([[(function()
+      local buf, lnum = _G.s, vim.api.nvim_win_get_cursor(_G.pane(_G.s))[1]
+      return { lnum > require("straps.state").transcript_end(buf), vim.api.nvim_buf_line_count(buf) - lnum }
+    end)()]]))
+  end)
+
+  it("keeps the lines you were reading when text arrives while you look back", function()
+    record()
+    c.lua([[vim.api.nvim_win_call(_G.pane(_G.s), function() vim.fn.winrestview({ lnum = 760, topline = 755, col = 0 }) end)]])
+    to(0.2)
+    c.lua([[require("straps.state").append(_G.s, "assistant", nil, "more\ntext")]])
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.same({ 760, 755 }, at("{ _G.views()[1].lnum, _G.views()[1].topline }"))
+  end)
+
+  it("goes to the message after a compaction moved the chat to another file", function()
+    record()
+    to(0.2)
+    c.lua([[vim.cmd("noautocmd call nvim_buf_set_name(" .. _G.s .. ", '" .. vim.fn.tempname() .. ".straps')")
+      vim.api.nvim_buf_set_lines(_G.s, 1, 700, false, {})
+      vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.is_true(at([[vim.api.nvim_win_get_cursor(_G.pane(_G.s))[1] == vim.api.nvim_buf_line_count(_G.s)]]))
+  end)
+
+  it("leaves the window where the timeline put it when a compaction moved the chat you were reading", function()
+    record()
+    c.lua([[vim.api.nvim_win_call(_G.pane(_G.s), function() vim.fn.winrestview({ lnum = 60, topline = 50, col = 0 }) end)]])
+    c.settle(100)
+    to(0.7)
+    local function lnum() return c.lua([[return vim.api.nvim_win_get_cursor(_G.pane(_G.s))[1] ]]) end
+    local scrubbed = lnum()
+    assert.are_not.equal(60, scrubbed)
+    c.lua([[vim.cmd("noautocmd call nvim_buf_set_name(" .. _G.s .. ", '" .. vim.fn.tempname() .. ".straps')")
+      vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.equal(scrubbed, lnum())
+  end)
+
+  it("leaves a pane alone when it shows another buffer by then", function()
+    record()
+    to(0.2)
+    local win = c.lua([[local win = _G.pane(_G.kids[1])
+      local other = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_lines(other, 0, -1, false, vim.fn["repeat"]({ "x" }, 2000))
+      vim.api.nvim_win_set_buf(win, other)
+      return win]])
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.equal(1, c.lua([[return vim.fn.line("w0", ...)]], win))
+  end)
+
+  it("restores the chat that took a pane while you look back", function()
+    record()
+    to(0.2)
+    c.lua([[_G.w = _G.pane(_G.kids[1])
+      for _, slot in ipairs(_G.tree().slots) do if slot.win == _G.w then slot.buf = _G.s end end
+      vim.api.nvim_win_set_buf(_G.w, _G.s)]])
+    c.settle(100)
+    c.lua([[vim.api.nvim_win_call(_G.w, function() vim.fn.winrestview({ lnum = 720, topline = 710, col = 0 }) end)]])
+    local function view() return c.lua([[return vim.api.nvim_win_call(_G.w, vim.fn.winsaveview)]]) end
+    c.settle(100)
+    local before = view()
+    assert.are.equal(720, before.lnum)
+    to(0.7)
+    assert.are_not.equal(720, view().lnum)
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.same(before, view())
+  end)
+
+  it("keeps the since you left divider", function()
+    record()
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.s))]])
+    c.settle(100)
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    c.lua([[require("straps.state").append(_G.s, "assistant", nil, "news")]])
+    c.settle(150)
+    local function dividers()
+      return at([[#vim.api.nvim_buf_get_extmarks(_G.s, vim.api.nvim_get_namespaces()["straps.since_you_left"], 0, -1, {})]])
+    end
+    local shown = dividers()
+    assert(shown > 0, tostring(shown))
+    c.lua([[vim.api.nvim_set_current_win(_G.tree().timeline_win)]])
+    c.settle(100)
+    to(0.2)
+    c.lua([[vim.api.nvim_set_current_win(_G.pane(_G.kids[2]))]])
+    c.settle(100)
+    assert.are.equal(shown, dividers())
+  end)
+
+  it("Enter still jumps and leaves the other panes as they were", function()
+    record()
+    to(0.7)
+    c.input("<CR>")
+    c.settle(100)
+    assert.are.equal(at([[_G.row_of(_G.s, "b")]]), at("vim.api.nvim_win_get_cursor(0)[1]"))
+    assert.are.same(at("_G.before[2]"), at("_G.views()[2]"))
+  end)
+end)
+
+describe("the rope in the tree tab", function()
+  after_each(function() c.stop() end)
+
+  local function ready(opts, children)
+    start({ 140, 40 }, children or 2, opts)
+    c.lua([[
+      require("straps.state").append(_G.s, "assistant", nil, "I will ask for help.")
+      _G.busy = {}
+      local loop = require("straps.loop")
+      local running = loop.running
+      loop.running = function(buf) return _G.busy[buf] or running(buf) end
+      _G.fire = function(buf, on)
+        _G.busy[buf] = on or nil
+        vim.api.nvim_exec_autocmds("User", { pattern = on and "StrapsRunStart" or "StrapsRunEnd", data = { bufnr = buf, reason = "ok" } })
+      end
+      local rope = require("straps_eyecandy.rope")
+      local throw = rope.throw
+      _G.throws = {}
+      rope.throw = function(from, to, group, hauling, allowed) table.insert(_G.throws, { from = from, to = to, hauling = hauling }) return throw(from, to, group, hauling, allowed) end
+      _G.ropes = function() return require("straps_eyecandy.overlay").count("rope") end
+    ]])
+    open()
+    c.settle(100)
+  end
+  local function throws() return c.lua([[return _G.throws]]) end
+  local function ropes() return c.lua([[return _G.ropes()]]) end
+
+  it("flies when a subagent starts and is hauled back when it ends, once each, and keeps the focus", function()
+    ready()
+    assert.are.same({}, throws())
+    local win = c.lua([[return vim.api.nvim_get_current_win()]])
+    c.lua([[_G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    assert.are.equal(1, #throws())
+    assert.is_false(throws()[1].hauling)
+    assert.are.equal(1, ropes())
+    assert.are.equal(win, c.lua([[return vim.api.nvim_get_current_win()]]))
+    c.settle(1500)
+    assert.are.equal(0, ropes())
+    c.lua([[_G.fire(_G.kids[1], false)]])
+    c.settle(200)
+    assert.are.equal(2, #throws())
+    assert.is_true(throws()[2].hauling)
+    c.settle(1500)
+    assert.are.equal(0, ropes())
+    assert.are.equal(2, #throws())
+  end)
+
+  it("ends at the subagent's pane and starts at its own parent", function()
+    ready()
+    c.lua([[vim.b[_G.kids[2] ].straps_parent = _G.kids[1]
+      require("straps.state").append(_G.kids[1], "assistant", nil, "I need help too.")
+      _G.fire(_G.kids[2], true)]])
+    c.settle(200)
+    local out = c.lua([[local function box(buf)
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          if vim.api.nvim_win_get_buf(win) == buf then local info = vim.fn.getwininfo(win)[1]
+            return { info.winrow, info.winrow + info.height + info.winbar, info.wincol, info.wincol + info.width } end
+        end
+      end
+      local function inside(at, area) return at.row >= area[1] and at.row < area[2] and at.col >= area[3] and at.col < area[4] end
+      return { inside(_G.throws[1].from, box(_G.kids[1])), inside(_G.throws[1].to, box(_G.kids[2])) }]])
+    assert.are.same({ true, true }, out)
+  end)
+
+  it("draws nothing without a header or a pane on screen, during a request, or with the option off", function()
+    ready()
+    c.lua([[local state = require("straps.state") state.replace_transcript(_G.s, { "%%[straps:user]%%", "x" }) _G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    assert.are.equal(0, #throws())
+    c.stop()
+    ready()
+    c.lua([[require("straps_eyecandy.session").needs_you = function(buf) return buf == _G.kids[2] end _G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    assert.are.equal(0, #throws())
+    for _, off in ipairs({ "rope", "animate" }) do
+      c.stop()
+      ready({ [off] = false })
+      c.lua([[_G.fire(_G.kids[1], true)]])
+      c.settle(200)
+      assert.are.equal(0, #throws())
+    end
+    c.stop()
+    ready()
+    c.lua([[vim.cmd("tabnew") _G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    c.lua([[vim.cmd("tabclose")]])
+    c.settle(300)
+    assert.are.equal(0, #throws())
+  end)
+
+  it("is hauled back along the way it flew", function()
+    ready()
+    local out = c.lua([[local overlay, rope = require("straps_eyecandy.overlay"), require("straps_eyecandy.rope")
+      local clock = 0
+      overlay.now = function() return clock end
+      local function lines(hauling, at)
+        clock = 0
+        local one = rope.throw({ row = 20, col = 10 }, { row = 6, col = 90 }, "Normal", hauling, function() return true end)
+        clock = at
+        one.draw(one, at)
+        local text = vim.api.nvim_buf_get_lines(one.buf, 0, -1, false)
+        overlay.close(one)
+        return text
+      end
+      return { vim.deep_equal(lines(false, 300), lines(true, 1200)), vim.deep_equal(lines(false, 1200), lines(true, 1200)) }]])
+    assert.is_true(out[1])
+    assert.is_false(out[2])
+  end)
+
+  it("ends when you open another tab", function()
+    ready()
+    c.lua([[_G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    assert.are.equal(1, c.lua([[return _G.ropes()]]))
+    c.lua([[vim.cmd("tabnew")]])
+    c.settle(150)
+    assert.are.equal(0, c.lua([[return _G.ropes()]]))
+  end)
+
+  it("stays below the tabline and on the screen", function()
+    ready()
+    c.lua([[_G.fire(_G.kids[1], true)]])
+    c.settle(300)
+    local out = c.lua([[local cells = require("straps_eyecandy.rope").cells
+      local shown = {}
+      for t = 0, 1500, 50 do
+        for row, line in pairs(cells({ row = 8, col = 0 }, { row = 1, col = 70 }, t, "Normal", 71, 9)) do shown[row] = next(line) and true end
+      end
+      local top
+      for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if require("straps_eyecandy.overlay").is(win) then top = vim.api.nvim_win_get_position(win)[1] end
+      end
+      return { top = top, rows = vim.tbl_count(shown) }]])
+    assert(out.top >= 1, tostring(out.top))
+    assert.are.equal(9, out.rows)
+  end)
+
+  it("drops the rope in flight when a request arrives or animate goes off", function()
+    for _, change in ipairs({ [[require("straps_eyecandy.session").needs_you = function(buf) return buf == _G.kids[2] end]],
+      [[require("straps_eyecandy.config").apply({ home = false, animate = false })]] }) do
+      ready()
+      c.lua([[_G.fire(_G.kids[1], true)]])
+      c.settle(200)
+      assert.are.equal(1, ropes())
+      c.lua(change)
+      c.settle(120)
+      assert.are.equal(0, ropes())
+      if change:find("needs_you", 1, true) then c.stop() end
+    end
+  end)
+
+  it("draws only the last rope of a subagent that starts and ends quickly", function()
+    ready()
+    c.lua([[_G.fire(_G.kids[1], true) _G.fire(_G.kids[1], false)]])
+    c.settle(200)
+    assert.are.equal(1, #throws())
+    assert.is_true(throws()[1].hauling)
+    c.settle(1500)
+    c.lua([[_G.fire(_G.kids[1], true)]])
+    c.settle(200)
+    c.lua([[_G.most = 0
+      local throw = require("straps_eyecandy.rope").throw
+      require("straps_eyecandy.rope").throw = function(...) local rope = throw(...) _G.most = math.max(_G.most, _G.ropes()) return rope end
+      _G.fire(_G.kids[1], false)]])
+    c.settle(200)
+    assert.are.equal(3, #throws())
+    assert.are.equal(1, c.lua([[return _G.most]]))
+  end)
+
+  it("ends when its pane closes, moves or shows another buffer, when the parent moves and when the screen is resized", function()
+    for i, change in ipairs({ [[vim.api.nvim_win_close(_G.w, true)]], [[vim.cmd("topleft 5new")]], "", [[vim.api.nvim_win_set_height(_G.above, 4)]],
+      [[vim.cmd("noautocmd call nvim_win_set_buf(" .. _G.w .. ", " .. vim.api.nvim_create_buf(false, true) .. ")")]],
+      [[vim.cmd("noautocmd call nvim_win_set_buf(" .. _G.main .. ", " .. vim.api.nvim_create_buf(false, true) .. ")")]] }) do
+      ready()
+      c.lua([[_G.fire(_G.kids[2], true)
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          if vim.api.nvim_win_get_buf(win) == _G.kids[2] then _G.w = win end
+          if vim.api.nvim_win_get_buf(win) == _G.kids[1] then _G.above = win end
+          if vim.api.nvim_win_get_buf(win) == _G.s then _G.main = win end
+        end]])
+      c.settle(200)
+      assert.are.equal(1, ropes())
+      if i == 3 then vim.rpcrequest(c.job, "nvim_ui_try_resize", 150, 40) else c.lua(change) end
+      c.settle(120)
+      assert.are.equal(0, ropes(), "change " .. i)
+      if i < 6 then c.stop() end
+    end
+  end)
+
+  it("draws at most three at once", function()
+    ready(nil, 4)
+    c.lua([[local rope = require("straps_eyecandy.rope")
+      for i = 1, 5 do rope.throw({ row = 10, col = 5 }, { row = 5 + i, col = 80 }, "Normal", false, function() return true end) end]])
+    assert.are.equal(3, ropes())
+  end)
+
+  it("keeps a pane height you set while it flies", function()
+    ready()
+    c.lua([[_G.fire(_G.kids[1], true)]])
+    c.settle(700)
+    local height = c.lua([[for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_get_buf(win) == _G.kids[1] then _G.w = win end
+      end
+      vim.api.nvim_win_set_height(_G.w, vim.api.nvim_win_get_height(_G.w) - 4)
+      assert(_G.ropes() == 1)
+      return vim.api.nvim_win_get_height(_G.w)]])
+    c.settle(1300)
+    assert.are.equal(0, ropes())
+    assert.are.equal(height, c.lua([[return vim.api.nvim_win_get_height(_G.w)]]))
+  end)
+end)
+
 describe("tree tab setup", function()
   after_each(function() c.stop() end)
 

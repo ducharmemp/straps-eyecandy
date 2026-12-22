@@ -1,11 +1,27 @@
 local H = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/helpers.lua")
 local config, highlights = require("straps_eyecandy.config"), require("straps_eyecandy.highlights")
 
+it("setup works and health warns when Straps has no function that the compaction hole wraps", function()
+  local c = H.child(false)
+  c.lua([[require("straps.rollover_store").commit = nil
+    require("straps.context_management").apply = nil
+    require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+    require("straps-render").setup()
+    require("straps_eyecandy").setup({ home = false })
+    vim.cmd("checkhealth straps_eyecandy")]])
+  local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), " ")]]):gsub("%s+", " ")
+  c.stop()
+  assert(text:find("no straps.rollover_store.commit or straps.context_management.apply", 1, true), text)
+end)
+
 describe("setup options", function()
   it("rejects unknown keys and wrong types", function()
     assert.has_error(function() config.apply({ colour = true }) end, "straps_eyecandy: unknown option colour")
     assert.has_error(function() config.apply({ home = "yes" }) end, "straps_eyecandy: home must be true or false")
     assert.has_error(function() config.apply("x") end, "straps_eyecandy: setup options must be a table")
+  end)
+  it("has everything on by default except the critter", function()
+    for name, value in pairs(config.defaults) do assert.are.equal(name ~= "critter", value, name) end
   end)
   it("starts from the defaults on every call", function()
     config.apply({ home = false })

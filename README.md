@@ -8,7 +8,7 @@ Adds a home screen, menus, statusline buttons and mouse support, so you need les
 
 Cinch is the name Straps gives the agent, and the screens call a Straps session a "chat". The menu and the statusline buttons show what each key does.
 
-- **Home screen:** opens when Neovim starts without a file. Start a session, return to one, sign in or take the tour.
+- **Home screen:** opens when Neovim starts without a file. Start a session, return to one, sign in or take the tour. In a Neovim window with at least 36 rows and with `termguicolors` on, the logo is a turning 3D buckle. The last character of each recent chat's strap shows how the chat ended; `:help straps-eyecandy-home` lists the characters.
 - **Statusline buttons:** show whether you are typing, Cinch is working, or Cinch needs your permission or an answer, with buttons for what you can do next. During a run, they also show what Cinch is doing and for how long.
 - **Menu:** press F2 or click `[Menu F2]`. Each action lists its Vim key or command.
 - **Colors:** each speaker's header is a strap. A strap is a line of box-drawing characters whose color shifts from one hue to another along the line. File, command, web and subagent tools each have their own hue, all taken from your colorscheme.
@@ -16,6 +16,7 @@ Cinch is the name Straps gives the agent, and the screens call a Straps session 
 - **Tree tab:** `:StrapsTree` opens a tab with a session, its live subagents in their own panes, and a timeline of what each one did and when.
 - **Tabline:** the row of tabs at the top of the screen shows every top-level session with its state.
 - **Agent dashboard:** `:StrapsAgents` draws its rows with the same straps as a session.
+- **Cinch in the session:** with `critter = true`, a small buckle walks around in the session and shows what Cinch is doing. Off by default.
 
 straps-eyecandy makes no network requests of its own. The extension adds nothing to what Straps sends to your session's provider; it sends nothing itself and costs nothing on its own. See `:help straps-eyecandy-data`; `:help straps-privacy` lists what Straps sends.
 
@@ -102,10 +103,10 @@ The module passes `plugins.straps-eyecandy.settings` to `require("straps_eyecand
 
 ## Configuration
 
-Every feature is on by default. Turn one off with `false`:
+Every feature is on by default except `critter`. Set an option to `false` to turn it off. Set `critter` to `true` to turn it on; it also needs `headers` and `animate`.
 
 ```lua
-require('straps_eyecandy').setup({ home = false, animate = false, tabline = false })
+require('straps_eyecandy').setup({ home = false, tabline = false, critter = true })
 ```
 
 ## Documentation

@@ -108,6 +108,9 @@ function M.row(buf, width, folded)
     tail, room = build(false, tail[#tail - 1][1])
   end
   if room < 4 then return end
+  if width >= 60 and room - 5 >= vim.fn.strdisplaywidth(session.name(buf)) then
+    tail[#tail + 1] = { " " .. table.concat((require("straps_eyecandy.rack").weave(api.nvim_buf_get_name(buf)))), lane }
+  end
   local chunks = vim.deepcopy(head)
   local title = fit(session.name(buf), room):gsub("%s+$", "")
   chunks[#chunks + 1] = { "⟦ " .. title .. " ⟧", lane }

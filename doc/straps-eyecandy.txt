@@ -14,13 +14,18 @@ CONTENTS                                            *straps-eyecandy-contents*
      Quick start ............................... |straps-eyecandy-quickstart|
   3. Commands .................................... |straps-eyecandy-commands|
   4. Options ....................................... |straps-eyecandy-config|
-  5. Keys ............................................ |straps-eyecandy-keys|
+  5. Keys and statusline ............................. |straps-eyecandy-keys|
+     Context gauge .................................. |straps-eyecandy-gauge|
   6. Header effects ............................... |straps-eyecandy-effects|
   7. Tree tab ........................................ |straps-eyecandy-tree|
+     Rope ............................................ |straps-eyecandy-rope|
   8. Tabline ...................................... |straps-eyecandy-tabline|
   9. Agent dashboard ............................... |straps-eyecandy-agents|
-  10. Colors ...................................... |straps-eyecandy-colors|
-  11. Health check ................................ |straps-eyecandy-health|
+  10. Cinch in the session ....................... |straps-eyecandy-critter|
+  11. Home screen ................................... |straps-eyecandy-home|
+  12. Compaction .............................. |straps-eyecandy-compaction|
+  13. Colors ...................................... |straps-eyecandy-colors|
+  14. Health check ................................ |straps-eyecandy-health|
 
 ==============================================================================
 1. INTRODUCTION                                        *straps-eyecandy-intro*
@@ -44,7 +49,8 @@ What the extension adds:
   ("Start a new chat"), return to one, sign in or take the tour.
 - Statusline buttons: show whether you are typing, Cinch is working, or
   Cinch needs your permission or an answer, with buttons for what you can do
-  next. During a run they also show what Cinch is doing and for how long.
+  next. During a run they also show what Cinch is doing and for how long. A
+  gauge shows how full Cinch's context is.
 - Menu: press <F2> or click `[Menu F2]`. Each action lists its Vim key or
   command.
 - Colors: each speaker's header is a strap. A strap is a line of
@@ -54,11 +60,16 @@ What the extension adds:
 - Tour: |:StrapsTour| teaches seven actions in a practice buffer and sends
   nothing.
 - Tree tab: |:StrapsTree| opens a tab with a session, its live subagents in
-  their own panes, and a timeline of what each one did and when.
+  their own panes, and a timeline of what each one did and when. A rope flies
+  to a subagent's pane when its run starts.
 - Tabline: every top-level session with its state and how many of the
   session and its subagents are running.
 - Agent dashboard: |:StrapsAgents| draws its rows with the same straps and
   brackets as a session.
+- Cinch in the session: with the `critter` option, a small buckle walks
+  around in the session and shows what Cinch is doing. Off by default.
+- Compaction: the old text on the screen falls into a black hole when Straps
+  compacts a session.
 
 ==============================================================================
 2. REQUIREMENTS AND SETUP    *straps-eyecandy-setup* *straps-eyecandy-install*
@@ -172,9 +183,10 @@ screen again.
 ==============================================================================
 4. OPTIONS                  *straps-eyecandy-options* *straps-eyecandy-config*
 
-Each option is `true` by default. Set one to `false` to turn that feature
-off. `setup()` rejects unknown keys and values that are not booleans. Each
-option has a tag named straps-eyecandy-opt-{name}.
+Each option is `true` by default except `critter`. Set an option to `false` to
+turn that feature off. Set `critter` to `true` to turn it on. `setup()`
+rejects unknown keys and values that are not booleans. Each option has a tag
+named straps-eyecandy-opt-{name}.
 
                                                  *straps-eyecandy-opt-headers*
     headers       strap-shaped headers
@@ -183,20 +195,23 @@ option has a tag named straps-eyecandy-opt-{name}.
                   and separate lane colors in the tree tab's timeline and
                   |:StrapsAgents|
                                               *straps-eyecandy-opt-statusline*
-    statusline    statusline buttons
+    statusline    statusline buttons and the context gauge in
+                  |straps-eyecandy-gauge|
                                                     *straps-eyecandy-opt-keys*
     keys          the keys in |straps-eyecandy-keys|
                                                     *straps-eyecandy-opt-home*
     home          the home screen at startup; |:StrapsHome| still opens it
                                                  *straps-eyecandy-opt-animate*
-    animate       the moving mark during a run, |straps-eyecandy-effects|
-                  (which also need `headers`), and the |:StrapsAgents|
-                  spinner. With it off, the tree tab's timeline redraws on
-                  its half-second check and when a run starts or ends,
-                  running rows in |:StrapsAgents| show a still glyph, and
-                  the tabline redraws only on Straps events, when you
-                  switch buffers or tabs, when a buffer is wiped and when a
-                  session is renamed
+    animate       the moving mark during a run, the moving
+                  |straps-eyecandy-effects| (which also need `headers`),
+                  the |:StrapsAgents| spinner, the slide of the context
+                  gauge, the turning buckle and the buckle-up on the home
+                  screen, `critter`, `compaction` and `rope`. With it off,
+                  the tree tab's timeline redraws on its half-second check
+                  and when a run starts or ends, running rows in
+                  |:StrapsAgents| show a still glyph, and the tabline
+                  redraws only on Straps events, when you switch buffers or
+                  tabs, when a buffer is wiped and when a session is renamed
                                                     *straps-eyecandy-opt-tree*
     tree          |:StrapsTree|, its timeline, and `D` in |:StrapsAgents|
                                                  *straps-eyecandy-opt-tabline*
@@ -204,13 +219,23 @@ option has a tag named straps-eyecandy-opt-{name}.
                   'tabline' option is empty
                                                   *straps-eyecandy-opt-agents*
     agents        the |:StrapsAgents| styling in |straps-eyecandy-agents|
+                                                 *straps-eyecandy-opt-critter*
+    critter       Cinch walking around in the session, `false` by default;
+                  needs `headers` and `animate`. See
+                  |straps-eyecandy-critter|
+                                              *straps-eyecandy-opt-compaction*
+    compaction    the black hole after a compaction; needs `animate`. See
+                  |straps-eyecandy-compaction|
+                                                    *straps-eyecandy-opt-rope*
+    rope          the rope in the tree tab; needs `tree` and `animate`. See
+                  |straps-eyecandy-rope|
 
 Example: >lua
     require("straps_eyecandy").setup({ home = false, animate = false })
 <
 
 ==============================================================================
-5. KEYS                                                 *straps-eyecandy-keys*
+5. KEYS AND STATUSLINE                                  *straps-eyecandy-keys*
 
 In a session:
 
@@ -234,34 +259,47 @@ Custom statusline ~
 The extension leaves a custom statusline alone. Add its buttons with: >vim
     %{%v:lua.require'straps_eyecandy'.statusline()%}
 <
+                                                       *straps-eyecandy-gauge*
+Context gauge ~
+The statusline shows how full the context is as a belt,
+`∘∘∘●∘∘∘∘∘∘ 34% context`. The prong `●` sits in the hole of the current tenth.
+With `animate` on, the prong slides to its new hole when the number falls by
+10 points or more.
 
 ==============================================================================
 6. HEADER EFFECTS                                    *straps-eyecandy-effects*
 
-Needs `headers` and `animate`. Cinch's newest header and your message header
-show what Cinch is doing. When several effects apply to one header, one is
-picked at random and kept until the list of possible effects changes. A
-session with less than 52 columns for text gets plain headers. The `⟧`
-buckle stays open during a run whatever the effect, and flashes when it
-closes.
+Needs `headers`. Every run of Cinch's blocks after one message of yours gets
+one full strap, on its newest block. Its earlier blocks get a stub such as
+`══╡ 2 calls · 3s`.
 
-ratchet ~
-    `⟦ Cinch   ═╪═╪═╪══`
-    One notch per finished tool call since your message, as many as fit.
+Results show on the full strap at every width and with `animate = false`:
+
+    ╪             a tool call that succeeded
+    ╳  ╳          a tool call that failed or was denied
+    ╫╫            a failed call whose tool succeeded later
+    ╳12           12 failed calls, when they do not fit one by one
+
+When the results do not fit, the oldest successes are left out first, then
+the oldest repaired failures.
+
+The effects below move, so they also need `animate`. Cinch's newest header
+and your message header show what Cinch is doing. When several effects apply
+to one header, one is picked at random and kept until the list of possible
+effects changes. No effect covers a result. The `⟧` buckle stays open during
+a run whatever the effect, and flashes when it closes. A session with less
+than 52 columns for text gets no moving effects, and its buckle stays closed.
 
 slack, taut ~
     `⟦ Cinch   ═▔▔▔══▁▁▁══`
-    Cinch is thinking. The strap wobbles, then twangs tight at the first
-    word or tool call.
+    Cinch is thinking. The strap wobbles, then twangs tight at the next
+    word or tool call. Before Cinch's first word, your message header
+    wobbles.
 
 strain ~
     `⟦ Cinch   ═≈═≈≈══`
     A tool call has run for five seconds or more. It shakes more until 30
     seconds.
-
-stitches ~
-    `⟦ Cinch ⟧══╳  ╳══╫╫══`
-    A call failed or was denied. It is sewn up once the same tool succeeds.
 
 braid ~
     `⟦ Cinch ⟧═╳═─═╳═─`
@@ -270,9 +308,10 @@ braid ~
 
 tug of war ~
     `⟦ you ⟧━━━◆═══⟦ Cinch ⟧`
-    Cinch needs your permission. It gets impatient, then naps. Say yes and
-    Cinch wins; say no and you win. Core's modal prompts and policy consent
-    requests show no winner.
+    Cinch needs your permission. It whistles after 15 seconds and naps
+    after 60. A yes buckles the knot, `━━⟦◆⟧══`, and a no ties a bow,
+    `━━⋈══`, both in the middle. After you answer one of core's
+    modal prompts or a policy consent request, the header shows neither.
 
 sag ~
     `⟦ you ⟧ … ━━▂▂▁▁▂▂━━`
@@ -285,7 +324,8 @@ sag ~
 in the current window, with every subagent under it. Run it again to return
 to that tab. In |:StrapsAgents|, `D` opens the tree tab that holds the agent
 under the cursor. `D` needs the `tree` option, and core's key legend does
-not list it.
+not list it. In the menu, "Watch agents work" runs |:StrapsTree|; the row
+appears in a session.
 
 Layout ~
 The tree tab holds a session, up to four of its subagents in panes, and a
@@ -339,11 +379,28 @@ different source and no event has arrived in this Neovim, and "no timing
 recorded in this Neovim" otherwise, such as for a session whose runs all
 came before setup.
 
+Moving the cursor left or right along the timeline scrolls the top-level
+session's window and each open pane to the turn or call its session was in at
+that time. A session that did nothing then stays where it is. A move to
+another row in the same column scrolls nothing. When you leave the timeline,
+each of these windows goes back to its old view, except the one <CR> jumped
+to. If a compaction moved a session to a new file in the meantime, its window
+goes to your message when the cursor was there, and otherwise stays where it
+is.
+
 The timeline buffer's filetype is "strapstimeline"; a |FileType| autocommand
 for it can change its keys and window options. During a run, the tree tab
 redraws the timeline when an event arrives or the bars move one column, and
 at least once a second. A layout pass that fails runs again every 5 seconds
 until it succeeds.
+
+                                                        *straps-eyecandy-rope*
+Rope ~
+With `rope` on, a rope flies from the parent's newest visible Cinch header to
+a subagent's pane when that subagent's run starts, and is hauled back when the
+run ends. It takes 1.5 seconds and covers some text meanwhile. At most three
+ropes fly at once. None flies when the header or the pane is not on screen, or
+while a session in the tree needs you.
 
 Resizing ~
 <C-w>_ and |:resize| last until the tree tab sets sizes again, which it does
@@ -483,7 +540,14 @@ With `agents` on, |:StrapsAgents| draws each live agent's row over core's
 text: each section heading as a strap, tree guides by depth, each title in
 ⟦ ⟧, a context gauge such as `═══╸      50%` when the window has at least 60
 text columns, and the state. Saved session rows and the key legend keep
-core's text. A closed fold ends with the number of rows it hides.
+core's text. A closed fold shows the number of rows it hides after the state.
+In the menu, "List every agent" runs |:StrapsAgents|.
+
+The four cells at the right end, such as `═╬─╪`, are the session's weave. They
+come from the path of its file, so one file always has the same weave. A
+compaction that moves the session to a new file changes it. The row drops the
+weave when the window has less than 60 text columns or when the title needs
+the room.
 
 Search matches and the cursor column follow core's text under the drawing,
 so a match can highlight cells that do not line up with the drawn title.
@@ -493,7 +557,87 @@ the cursor; core's key legend does not list it. When you redefine
 running rows uses Neovim's experimental `nvim__redraw`.
 
 ==============================================================================
-10. COLORS                                            *straps-eyecandy-colors*
+10. CINCH IN THE SESSION                             *straps-eyecandy-critter*
+
+With `critter = true`, Cinch is a small buckle, `⟦•╸•⟧`, in the session in the
+current window, when that session is not a subagent's:
+
+    Cinch is thinking         it crawls along the strap
+    a tool call is running    it works beside that call's row and visits each
+                              running call in turn
+    a call failed             it is startled above the newest header
+    that tool then succeeds   it sews
+    Cinch needs permission    it pulls on the tug of war
+    you said no               it shrugs
+    a subagent is running     one belt loop `(•)` per subagent hangs beside
+                              the newest header, in the subagent's lane color
+    your message is below     it hides until a block arrives or Cinch needs
+    the screen                permission, then peeks from the right edge with
+                              the number of new blocks, or "needs you"; click
+                              it to go to the end
+    nothing is running        it rests, and sleeps after 30 seconds; it cheers
+                              first when a run ended without an error
+
+It stands only on empty cells. With no room, it hides. The buffer's text does
+not change, and it opens no window.
+
+Cost: in five runs of `tests/bench_critter.lua` at 100x40, Cinch and the
+headers together took a median of 20 ms of work per second during a run and
+1 ms per second while Cinch slept. With the option off, the extension does not
+load it.
+
+Limits ~
+- When text changes under Cinch, Cinch can cover it until its next frame.
+- Only a "no" you give in the review that `gy` or |:StrapsPermission| opens,
+  to this session's own request, makes it shrug. A "no" to a subagent's
+  request does not. A call denied by a modal prompt, the classifier, a
+  capability limit or a hook looks like a failed call.
+- The click works through a buffer mapping on <LeftMouse> and <2-LeftMouse>.
+  When you map one of them yourself, Cinch leaves your mapping alone and that
+  click does nothing special.
+
+==============================================================================
+11. HOME SCREEN                                         *straps-eyecandy-home*
+
+In a window with at least 36 rows and with 'termguicolors' on, the logo is a
+turning buckle. It turns three times and rests; click it to turn it again. Any
+other window with at least 26 rows shows the name in block letters. A smaller
+window shows a one-line strap. "Start a new chat" opens the session at once,
+and a strap buckles up over it for a third of a second. Any key ends that.
+
+Each recent chat shows its strap between the title and the time. Its pattern
+is the chat's weave, described in |straps-eyecandy-agents|. Its length, 3 to 8
+cells, grows with the size of the file. The last cell shows how the chat was
+left:
+
+    ⟧       Cinch had the last word
+    ╳       a run error or a failed tool call
+    ◆       a tool call with no result
+    …       a message of yours with no reply
+    ╌       a notice from Straps, such as a run you stopped
+    none    anything else
+
+==============================================================================
+12. COMPACTION                                    *straps-eyecandy-compaction*
+
+The old text on the screen falls into a black hole after a rollover
+(|straps-rollover|), after automatic context management, and after
+|:StrapsContextApply|. Rollover needs no setup. The other two need context
+management, which Straps turns off by default; see
+|straps-context-management|. Your message stays. After |:StrapsContextApply|
+or automatic context management, the lines above the first change also stay.
+After a rollover, all the text above your message falls. A strap then comes
+out that says how many lines were packed away, or "context compacted" when the
+session has no fewer lines than before. It takes 2.5 seconds. Any key ends it
+and still does its normal job. It draws in a floating window over the session;
+the session already holds its new text. It does not play after
+|:StrapsCompact|, when the compaction fails, when no window in the current tab
+shows the session, when less than 4 rows of old text are on the screen, or
+while a session in the tab needs you. The text's colors come from Neovim's
+experimental `nvim__inspect_cell`; without it, the text has Normal's color.
+
+==============================================================================
+13. COLORS                                            *straps-eyecandy-colors*
   *hl-StrapsEyecandyYou1* *hl-StrapsEyecandyCinch1* *hl-StrapsEyecandyNotice1*
                                                     *hl-StrapsEyecandySystem1*
                           *hl-StrapsEyecandyHeat1* *hl-StrapsEyecandyMarkText*
@@ -521,18 +665,19 @@ Link any of these groups to change it:
     StrapsEyecandyCinch1 .. Cinch8      Cinch's header
     StrapsEyecandyNotice1 .. Notice8    other agents' and harness headers
     StrapsEyecandySystem1 .. System8    system message headers
-    StrapsEyecandyHeat1 .. Heat8        strain and torn straps
+    StrapsEyecandyHeat1 .. Heat8        strain and failed calls
     StrapsEyecandyMarkText              the tug of war knot
     StrapsEyecandyToolRead, ToolEdit, ToolDelete, ToolRun, ToolWeb, ToolAgent
     StrapsEyecandyTyping, Commands, Working, Needs      statusline labels
     StrapsEyecandyWait, WorkingFg, EndOk, Fail
                                         states in the timeline and agent
-                                        dashboard
+                                        dashboard, and how a recent chat ended
     StrapsEyecandyMuted                 dim text: header counts, commands in
                                         the menu, home details, and ended
                                         states
     StrapsEyecandyGaugeOkFg, GaugeWarnFg, GaugeFullFg   agent dashboard gauge
     StrapsEyecandyLane1 .. Lane9        timeline rows, agent dashboard titles
+                                        and weaves, ropes, belt loops
     StrapsEyecandyTabWait               the needs-you glyph; links to Needs
                                         unless its fill blends into TabLine
     StrapsEyecandyTabWorkingFg, TabEndOk, TabFail, TabMuted
@@ -556,12 +701,14 @@ Link any of these groups to change it:
                                         colors on the statusline
 
 ==============================================================================
-11. HEALTH CHECK                                      *straps-eyecandy-health*
+14. HEALTH CHECK                                      *straps-eyecandy-health*
 
 Run `:checkhealth straps_eyecandy` to check the setup. It reports whether
 straps-render.nvim is ready, each option's value, whether the headers,
 statusline buttons, tabline and |:StrapsAgents| styling are active, whether
-the tree tab's timeline receives run progress, and whether 'termguicolors'
-is on.
+the tree tab's timeline receives run progress, whether `critter` has the
+options it needs, whether Straps has the functions that `compaction` needs,
+whether `animate = false` stops `compaction` and `rope`, and whether
+'termguicolors' is on.
 
  vim:tw=78:ts=8:ft=help:norl:

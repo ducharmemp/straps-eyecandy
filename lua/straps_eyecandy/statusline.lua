@@ -97,6 +97,35 @@ local function progress_parts(buf)
   return parts
 end
 
+local gauges = {}
+M.SLIDE_MS, M.SLIDE_FROM = 500, 10
+
+function M.now()
+  return vim.uv.hrtime() / 1e6
+end
+
+function M.belt(percent)
+  local hole = math.max(1, math.min(10, math.floor(percent / 10) + 1))
+  return ("∘"):rep(hole - 1) .. "●" .. ("∘"):rep(10 - hole)
+end
+
+local function sliding(gauge)
+  return gauge.at ~= nil and M.now() - gauge.at < M.SLIDE_MS
+end
+
+local function gauge_position(buf, percent)
+  local gauge = gauges[buf] or { percent = percent }
+  gauges[buf] = gauge
+  if percent ~= gauge.percent then
+    local fell = gauge.percent - percent >= M.SLIDE_FROM and config.values.animate
+    gauge.from, gauge.at = fell and gauge.percent or nil, fell and M.now() or nil
+    gauge.percent = percent
+    if fell then vim.schedule(ticker.wake) end
+  end
+  if not sliding(gauge) then return percent end
+  return gauge.from + (percent - gauge.from) * (M.now() - gauge.at) / M.SLIDE_MS
+end
+
 local function right_parts(buf)
   local parts = progress_parts(buf)
   local ui = require("straps.ui")
@@ -108,8 +137,7 @@ local function right_parts(buf)
   local percent = info and info.context_pct
   if percent then
     local group = "StrapsEyecandyGauge" .. session.gauge_level(percent)
-    local filled = math.max(0, math.min(10, math.floor(percent / 10)))
-    parts[#parts + 1] = { text = ("═"):rep(filled) .. "╸" .. (" "):rep(10 - filled) .. " " .. percent .. "% context",
+    parts[#parts + 1] = { text = M.belt(gauge_position(buf, percent)) .. " " .. percent .. "% context",
       group = group, rank = 6, gap = 1 }
   end
   return parts
@@ -217,7 +245,9 @@ end
 local function tick()
   if not config.values.statusline then return false end
   vim.cmd.redrawstatus({ bang = true })
-  return #require("straps.loop").running_sessions() > 0
+  local moving = false
+  for _, gauge in pairs(gauges) do moving = moving or sliding(gauge) end
+  return moving or #require("straps.loop").running_sessions() > 0
 end
 
 function M.setup()
@@ -228,6 +258,7 @@ function M.setup()
   api.nvim_create_autocmd("User", { group = group, pattern = "StrapsRunStart", callback = function()
     if config.values.statusline then ticker.wake() end
   end })
+  api.nvim_create_autocmd("BufWipeout", { group = group, callback = function(ev) gauges[ev.buf] = nil end })
   take_progress()
   ticker.subscribe("statusline", tick)
   if config.values.statusline and #require("straps.loop").running_sessions() > 0 then ticker.wake() end

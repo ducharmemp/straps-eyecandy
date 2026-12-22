@@ -18,6 +18,8 @@ function M.setup(opts)
     "straps_eyecandy: install straps-render.nvim and call require('straps-render').setup() first")
   require("straps_eyecandy.config").apply(opts)
   require("straps_eyecandy.highlights").setup()
+  local home = package.loaded["straps_eyecandy.home"]
+  if home and home.recolor then home.recolor() end
   require("straps_eyecandy.headers").setup()
   require("straps_eyecandy.statusline").setup()
   local values = require("straps_eyecandy.config").values
@@ -26,6 +28,9 @@ function M.setup(opts)
   require("straps_eyecandy.session").watch_renames()
   require("straps_eyecandy.tabline").setup(values.tabline)
   require("straps_eyecandy.agents").setup(values.agents)
+  if values.compaction and values.animate then require("straps_eyecandy.hole").setup() end
+  local critter = package.loaded["straps_eyecandy.critter"]
+  if critter then critter.teardown() end
   local keys = require("straps_eyecandy.keys")
   keys.setup()
   local group = api.nvim_create_augroup("StrapsEyecandy", { clear = true })
@@ -46,6 +51,7 @@ function M.setup(opts)
       require("straps.ui").apply_render(buf)
     end
   end
+  if values.critter and values.headers and values.animate then require("straps_eyecandy.critter").setup() end
   if not ready then require("straps_eyecandy.home").setup() end
   ready = true
   return M

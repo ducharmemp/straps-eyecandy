@@ -47,6 +47,10 @@ function M.sections(buf)
     end
   end
   talk[#talk + 1] = { "b", "Start a new chat", ":Straps", session.new_chat }
+  if here and config.values.tree then
+    look[#look + 1] = { "v", "Watch agents work", ":StrapsTree", command("StrapsTree") }
+  end
+  look[#look + 1] = { "d", "List every agent", ":StrapsAgents", command("StrapsAgents") }
   look[#look + 1] = { "a", "Open another chat", ":StrapsResume!", command("StrapsResume!") }
   look[#look + 1] = { "h", "Home", ":StrapsHome", command("StrapsHome") }
   change[#change + 1] = { "m", "Pick a model", ":StrapsModel", command("StrapsModel") }

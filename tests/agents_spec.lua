@@ -118,6 +118,32 @@ describe("agents list", function()
     assert.are.equal("combine", mode)
   end)
 
+  it("ends a wide row with the chat's weave and drops it before it shortens a title", function()
+    start()
+    local function row(width, title)
+      return c.lua([[
+        local width, title = ...
+        require("straps_eyecandy.session").name = function() return title end
+        local out = ""
+        for _, chunk in ipairs(require("straps_eyecandy.agents").row(_G.kid, width)) do out = out .. chunk[1] end
+        return { text = out, weave = " " .. table.concat((require("straps_eyecandy.rack").weave(vim.api.nvim_buf_get_name(_G.kid)))) }]], width, title)
+    end
+    local wide = row(100, "short")
+    assert(vim.endswith(wide.text, wide.weave), wide.text)
+    assert.are.equal(100, vim.fn.strdisplaywidth(wide.text))
+    local full
+    for length = 20, 90 do
+      local tight = row(100, ("t"):rep(length))
+      if not vim.endswith(tight.text, tight.weave) then full = full or tight.text end
+      if full then assert(not vim.endswith(tight.text, tight.weave)) end
+      if length == 60 then assert(not tight.text:find("…", 1, true), tight.text) end
+      assert.are.equal(100, vim.fn.strdisplaywidth(tight.text))
+    end
+    assert(full and not full:find("…", 1, true), full)
+    local narrow = row(59, "short")
+    assert(not vim.endswith(narrow.text, narrow.weave), narrow.text)
+  end)
+
   it("ends a closed fold row with its row count", function()
     start()
     c.lua([[

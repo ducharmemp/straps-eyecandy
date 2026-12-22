@@ -64,6 +64,19 @@ function M.check()
       end
     end
   end
+  if values.critter then
+    if values.headers and values.animate then health.ok("Cinch walks around in the session")
+    else health.warn("critter needs headers and animate, so Cinch stays away", "Turn on headers and animate, or turn off critter.") end
+  end
+  if values.compaction and values.animate then
+    local missing = require("straps_eyecandy.hole").missing()
+    if #missing == 0 then health.ok("compactions play the black hole")
+    else health.warn("this Straps has no " .. table.concat(missing, " or ") .. ", so those compactions play nothing", "Update straps-eyecandy.") end
+  end
+  if not values.animate then
+    if values.compaction then health.info("animate is off, so a compaction plays nothing") end
+    if values.rope and values.tree then health.info("animate is off, so the tree tab throws no rope") end
+  end
   if values.agents then
     if require("straps_eyecandy.agents").owned() then
       health.ok("the :StrapsAgents styling is active")

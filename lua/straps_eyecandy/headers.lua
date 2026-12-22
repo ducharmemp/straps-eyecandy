@@ -6,6 +6,7 @@ local ticker = require("straps_eyecandy.ticker")
 local M = {}
 local api = vim.api
 local WIDTH, WIDEST = 52, 80
+M.WIDTH, M.WIDEST = WIDTH, WIDEST
 local records = {}
 local registered, watching
 
@@ -39,15 +40,21 @@ local function room(buf)
   return least or WIDTH
 end
 
+local function stub(entry)
+  local group = highlights.gradient(entry.role.kind, 1)
+  local chunks = { { "══╡", group } }
+  if entry.suffix ~= "" then chunks[2] = { entry.suffix, "StrapsEyecandyMuted" } end
+  return chunks
+end
+
 local function build(buf, entry, available)
   local width = entry.draft and math.max(WIDTH, math.min(WIDEST, available)) or WIDTH
   local effect
-  if available >= WIDTH then
-    if entry.draft then
-      effect = effects.of_draft(buf)
-    elseif entry.exchange then
-      effect = effects.of_header(buf, entry.exchange)
-    end
+  if entry.exchange then
+    effect = effects.of_header(buf, entry.exchange)
+    if available < WIDTH then effect = { results = effect.results } end
+  elseif entry.draft and available >= WIDTH then
+    effect = effects.of_draft(buf, entry.live)
   end
   entry.tugging = effect ~= nil and effect.name == "tug"
   entry.smooth = entry.tugging and not effect.napping or effect ~= nil and effect.smooth == true
@@ -67,12 +74,20 @@ local function build(buf, entry, available)
   out[#out + 1] = { label, effect and effect.flashing and "StrapsEyecandyWorking" or highlights.gradient(role.kind, 1) }
   local used = 4 + vim.fn.strdisplaywidth(label)
   local suffix = entry.suffix
-  if effect and effect.name == "ratchet" then suffix = suffix:gsub("^ %d+ calls?", ""):gsub("^ · ", " ") end
+  if entry.exchange then suffix = suffix:gsub("^ %d+ calls?", ""):gsub("^ · ", " ") end
+  local failures = effects.failure_count(effect and effect.results)
+  if failures ~= "" then
+    local need = api.nvim_strwidth(failures) + 1
+    if available - used - vim.fn.strdisplaywidth(suffix) - 1 < need then suffix = "" end
+    if available - used < need then
+      return { { role.char .. failures, highlights.gradient("Heat", highlights.STEPS) }, { label, highlights.gradient(role.kind, 1) } }
+    end
+  end
   if suffix ~= "" then
     out[#out + 1] = { suffix .. " ", "StrapsEyecandyMuted" }
     used = used + vim.fn.strdisplaywidth(suffix) + 1
   end
-  vim.list_extend(out, effects.draw(shade(used, math.max(1, width - used)), effect))
+  vim.list_extend(out, effects.draw(shade(used, math.max(1, width - used)), effect, available - used))
   local merged = {}
   for _, chunk in ipairs(out) do
     local last = merged[#merged]
@@ -102,15 +117,20 @@ local function header(info, chunks, handle)
     record.entries[row] = nil
     return chunks
   end
-  if entry.role.kind == "Cinch" and effects.enabled() then
+  if entry.role.kind == "Cinch" or entry.draft then
     if not record.exchanges then
-      local by_row = {}
+      record.exchanges, record.stubs = {}, {}
       for _, exchange in ipairs(effects.analyze(buf)) do
-        if exchange.header then by_row[exchange.header - 1] = exchange end
+        for _, lnum in ipairs(exchange.rows) do record.stubs[lnum - 1] = lnum ~= exchange.header end
+        if exchange.header then record.exchanges[exchange.header - 1] = exchange end
+        if exchange.last then record.live = exchange end
       end
-      record.exchanges = by_row
     end
-    entry.exchange = record.exchanges[row]
+    if entry.draft then entry.live = record.live else entry.exchange = record.exchanges[row] end
+  end
+  if entry.role.kind == "Cinch" and record.stubs[row] then
+    record.entries[row] = nil
+    return stub(entry)
   end
   chunks = build(buf, entry, (entry.draft or entry.exchange) and room(buf) or WIDTH)
   if entry.draft or entry.exchange then

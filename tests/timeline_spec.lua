@@ -838,7 +838,7 @@ describe("timeline through core's loop", function()
       local read = ...
       local registry = require("straps.registry")
       for _, name in ipairs({ "pa", "pb" }) do
-        registry.define({ name = "tool." .. name, kind = "tool", read = read, doc = "probe", input_schema = { type = "object", properties
+        registry.define({ name = "tool." .. name, kind = "tool", capability = "agent_tool", read = read, doc = "probe", input_schema = { type = "object", properties
           = {} },
           source = "return function(_, ctx) local t = { from = vim.uv.hrtime() / 1e6 } _G.real = _G.real or {} _G.real['" .. name
             .. "'] = t vim.uv.update_time() ctx.await(function(done) vim.defer_fn(function() t.to = vim.uv.hrtime() / 1e6 done() end, "

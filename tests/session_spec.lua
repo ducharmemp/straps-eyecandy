@@ -48,7 +48,7 @@ describe("headers", function()
     c.lua([[require("straps_eyecandy").setup({ home = false, animate = false })]])
     c.settle()
     assert(c.see("━━━━⟦ you ⟧━"), table.concat(c.screen(), "\n"))
-    assert(c.see("════⟦ Cinch ⟧ 1 call ═"), table.concat(c.screen(), "\n"))
+    assert(c.see("════⟦ Cinch ⟧═╪═"), table.concat(c.screen(), "\n"))
     assert(c.see("━━━━⟦ you ⟧ type your message here · F2 menu ━"))
     assert.are.same(before, c.lua([[return { vim.api.nvim_buf_get_lines(_G.s, 0, -1, false), vim.bo[_G.s].modified }]]))
   end)
@@ -340,12 +340,67 @@ describe("statusline", function()
     assert(c.see("⟦ COMMANDS ⟧"))
   end)
   it("changes the gauge color at 60 and 85 percent", function()
-    start({}, { 140, 24 })
+    start({ animate = false }, { 140, 24 })
     for percent, want in pairs({ [0] = "Ok", [59] = "Ok", [60] = "Warn", [84] = "Warn", [85] = "Full" }) do
       c.lua([[vim.b[_G.s].straps_usage = { input_billed = math.max(1, ... * 2000) }]], percent)
       local text = c.lua([[return require("straps_eyecandy.statusline").build(_G.s, 140, true)]])
-      assert(text:find("Gauge" .. want .. "#" .. ("═"):rep(math.floor(percent / 10)) .. "╸", 1, true), percent .. text)
+      assert(text:find("Gauge" .. want .. "#" .. ("∘"):rep(math.floor(percent / 10)) .. "●" .. ("∘"):rep(9 - math.floor(percent / 10)) .. " ", 1, true), percent .. text)
     end
+  end)
+  it("the gauge is a belt of ten holes with the prong at the current tenth", function()
+    start()
+    local width
+    for percent, hole in pairs({ [0] = 1, [9] = 1, [10] = 2, [55] = 6, [99] = 10, [100] = 10, [130] = 10 }) do
+      local belt = c.lua([=[return require("straps_eyecandy.statusline").belt(...)]=], percent)
+      assert.are.equal(("∘"):rep(hole - 1) .. "●" .. ("∘"):rep(10 - hole), belt)
+      width = width or vim.api.nvim_strwidth(belt)
+      assert.are.equal(width, vim.api.nvim_strwidth(belt))
+    end
+    assert.are.equal(10, width)
+  end)
+  it("shows the gauge in an idle 80-column window", function()
+    start()
+    c.lua([=[vim.b[_G.s].straps_usage = { input_billed = 110000 } vim.cmd("redrawstatus!")]=])
+    assert(c.see("∘∘∘∘∘●∘∘∘∘ 55% context"))
+  end)
+  for _, animate in ipairs({ true, false }) do
+    it("a large fall in context " .. (animate and "slides the prong" or "moves the prong at once with animate = false"), function()
+      start({ animate = animate })
+      local function belt(percent, ms)
+        return c.lua([=[
+          local statusline = require("straps_eyecandy.statusline")
+          local percent, ms = ...
+          statusline.now = function() return ms end
+          vim.b[_G.s].straps_usage = { input_billed = percent * 2000 }
+          return statusline.build(_G.s, 140, true):match("[∘●]+ %d+%% context") or statusline.build(_G.s, 140, true)]=], percent, ms)
+      end
+      local function at(hole, percent) return ("∘"):rep(hole - 1) .. "●" .. ("∘"):rep(10 - hole) .. " " .. percent .. "%" end
+      local function shows(want, text) assert(text:find(want, 1, true), want .. " in " .. text) end
+      shows(at(10, 90), belt(90, 0))
+      shows(at(animate and 10 or 2, 10), belt(10, 1000))
+      shows(at(animate and 6 or 2, 10), belt(10, 1250))
+      shows(at(2, 10), belt(10, 1500))
+      shows(at(1, 5), belt(5, 3000))
+    end)
+  end
+  it("the statusline redraws itself while the prong slides", function()
+    start({}, { 140, 24 })
+    c.lua([=[vim.b[_G.s].straps_usage = { input_billed = 180000 } vim.cmd("redrawstatus!")]=])
+    assert(c.see("∘∘∘∘∘∘∘∘∘● 90% context"))
+    c.lua([=[vim.b[_G.s].straps_usage = { input_billed = 20000 } vim.cmd("redrawstatus!")]=])
+    local between, last = 0, nil
+    for _ = 1, 40 do
+      c.settle(20)
+      for _, line in ipairs(c.screen()) do
+        local holes = line:match("([∘●]+) 10%% context")
+        if holes then
+          last = vim.fn.strchars(holes:match("^(.-)●")) + 1
+          if last > 2 and last < 10 then between = between + 1 end
+        end
+      end
+    end
+    assert(between > 0, "never between")
+    assert.are.equal(2, last)
   end)
   it("uses the whole screen width when one statusline serves every window", function()
     start({}, { 100, 24 })
@@ -458,6 +513,20 @@ describe("statusline", function()
     c.lua([[vim.cmd("checkhealth straps_eyecandy")]])
     local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
     assert(text:find("strap headers are active", 1, true) and text:find("statusline buttons are active", 1, true), text)
+  end)
+  it("health says what the critter, the compaction and the rope need", function()
+    start({ critter = true })
+    local function health()
+      return c.lua([[vim.cmd("checkhealth straps_eyecandy")
+        local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+        vim.cmd("bwipeout!")
+        return text]])
+    end
+    local text = health()
+    for _, want in ipairs({ "Cinch walks around in the session", "compactions play the black hole" }) do assert(text:find(want, 1, true), text) end
+    c.lua([[require("straps_eyecandy").setup({ home = false, critter = true, animate = false })]])
+    text = health()
+    for _, want in ipairs({ "critter needs headers and animate", "a compaction plays nothing", "the tree tab throws no rope" }) do assert(text:find(want, 1, true), text) end
   end)
   it("health warns about a custom fn.render, a renderer that is not ready and a core without decorators", function()
     start()
@@ -776,7 +845,7 @@ end)
 
 describe("menu", function()
   for key, name in pairs({ s = "StrapsSend", c = "StrapsContinue", m = "StrapsModel", l = "StrapsLogin", a = "StrapsResume!",
-    h = "StrapsHome", t = "StrapsTour", b = "Straps" }) do
+    h = "StrapsHome", t = "StrapsTour", b = "Straps", v = "StrapsTree", d = "StrapsAgents" }) do
     it(key .. " runs " .. name, function()
       start()
       c.lua([[vim.api.nvim_create_user_command((...):gsub("!", ""), function(o)
@@ -788,6 +857,21 @@ describe("menu", function()
       assert.is_nil(c.find("⟦ straps ⟧"))
     end)
   end
+  it("offers the tree tab only in a session with the tree option on", function()
+    start()
+    local function letters(buf)
+      return c.lua([=[local found = ""
+        for _, section in ipairs(require("straps_eyecandy.menu").sections(... or _G.s)) do
+          for _, row in ipairs(section[3]) do found = found .. row[1] end
+        end
+        return found]=], buf)
+    end
+    assert(letters():find("v", 1, true) and letters():find("d", 1, true), letters())
+    local plain = letters(c.lua([=[return vim.api.nvim_create_buf(false, true)]=]))
+    assert(not plain:find("v", 1, true) and plain:find("d", 1, true), plain)
+    c.lua([=[require("straps_eyecandy").setup({ home = false, tree = false })]=])
+    assert(not letters():find("v", 1, true) and letters():find("d", 1, true), letters())
+  end)
   it("x stops a run and w writes a message", function()
     start()
     c.lua([[_G.hold = true]])

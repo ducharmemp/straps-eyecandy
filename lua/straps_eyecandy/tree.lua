@@ -1,7 +1,10 @@
 local session = require("straps_eyecandy.session")
 local timeline = require("straps_eyecandy.timeline")
+local overlay = require("straps_eyecandy.overlay")
+local rope = require("straps_eyecandy.rope")
+local scrub = require("straps_eyecandy.scrub")
 local ticker = require("straps_eyecandy.ticker")
-local M = { MAX = 4, ROOT_MIN = 56, NEED_MS = 500, RETRY_MS = 5000, SECOND_MS = 1000, TICK_MS = require("straps_eyecandy.ticker").INTERVAL }
+local M = { MAX = 4, ROOT_MIN = 56, NEED_MS = 500, RETRY_MS = 5000, SECOND_MS = 1000, THROW_MS = 2000, TICK_MS = require("straps_eyecandy.ticker").INTERVAL }
 local api = vim.api
 local trees = {}
 local started = {}
@@ -401,6 +404,51 @@ local function left_tab(tree)
   return not api.nvim_tabpage_is_valid(tree.tab) or not valid(tree.root_win) or api.nvim_win_get_tabpage(tree.root_win) ~= tree.tab
 end
 
+local function pane_of(tree, buf)
+  local win = buf == tree.root and tree.root_win or (slot_of(tree, buf) or {}).win
+  return win and valid(win) and api.nvim_win_get_buf(win) == buf and win or nil
+end
+
+local function header_at(win, buf)
+  local top, bottom, found = vim.fn.line("w0", win), vim.fn.line("w$", win), nil
+  for _, block in ipairs(require("straps.state").list_blocks(buf)) do
+    if block.kind == "assistant" and block.marker_lnum >= top and block.marker_lnum <= bottom then
+      local at = vim.fn.screenpos(win, block.marker_lnum, 1)
+      if at.row > 0 then found = { row = at.row, col = at.col + math.min(20, math.floor(session.text_width(win) / 3)) } end
+    end
+  end
+  return found
+end
+
+local function throw_ropes(tree)
+  local throws = tree.throws or {}
+  tree.throws = nil
+  local config = require("straps_eyecandy.config")
+  local function quiet()
+    if not config.values.rope or not config.values.animate then return false end
+    for _, item in ipairs(lanes(tree)) do if session.needs_you(item.buf) then return false end end
+    return trees[tree.tab] == tree and tree.tab == api.nvim_get_current_tabpage()
+  end
+  if #throws == 0 or not quiet() then return end
+  for _, throw in ipairs(throws) do
+    local parent = api.nvim_buf_is_valid(throw.buf) and session.parent(throw.buf)
+    local from_win, to_win = parent and pane_of(tree, parent), pane_of(tree, throw.buf)
+    local from = from_win and to_win and vim.uv.now() - throw.at < M.THROW_MS and header_at(from_win, parent)
+    if from then
+      local info = vim.fn.getwininfo(to_win)[1]
+      local to = { row = info.winrow + info.winbar, col = info.wincol + info.textoff }
+      local from_at, to_at = api.nvim_win_get_position(from_win), api.nvim_win_get_position(to_win)
+      local function allowed()
+        return quiet() and pane_of(tree, parent) == from_win and pane_of(tree, throw.buf) == to_win
+          and vim.deep_equal(from_at, api.nvim_win_get_position(from_win)) and vim.deep_equal(to_at, api.nvim_win_get_position(to_win))
+      end
+      tree.ropes = tree.ropes or {}
+      if tree.ropes[throw.buf] then overlay.close(tree.ropes[throw.buf]) end
+      tree.ropes[throw.buf] = rope.throw(from, to, require("straps_eyecandy.highlights").lane(session.lane(throw.buf)), throw.hauling, allowed)
+    end
+  end
+end
+
 function M.pass(tree)
   if tree.mutating then return end
   if left_tab(tree) then
@@ -496,6 +544,7 @@ function M.pass(tree)
   if focused and valid(focused) and api.nvim_tabpage_is_valid(tree.tab) then pcall(api.nvim_tabpage_set_win, tree.tab, focused) end
   if ok then ok, err = pcall(M.draw, tree) end
   if ok then tree.failed, tree.error = nil, nil end
+  if ok then pcall(throw_ropes, tree) end
   if not ok and not tree.failed then
     tree.failed = true
     tree.error = tostring(err)
@@ -520,6 +569,7 @@ function M.draw(tree, lane_list)
   local shown = { top, top + api.nvim_win_get_height(tree.timeline_win) - 1 }
   tree.view = timeline.draw(tree.timeline_buf, lane_list or lanes(tree), width, shown)
   tree.drawn_version = timeline.version()
+  scrub.hold(tree)
   local view = tree.view
   local column = view and view.from and (view.to - view.from) / math.max(1, view.bars) or M.SECOND_MS
   tree.next_draw = timeline.now() + math.max(M.TICK_MS, math.min(M.SECOND_MS, column))
@@ -590,7 +640,7 @@ function M.jump(tree)
   local cursor = api.nvim_win_get_cursor(0)
   local buf = view.rows[cursor[1]]
   if not buf then return end
-  local col = vim.fn.strdisplaywidth(api.nvim_get_current_line():sub(1, cursor[2])) - view.label
+  local col = scrub.offset(0) - view.label
   local span = view.from and col >= 1 and timeline.span_at(buf, view.from, view.to, view.bars, col)
   local win
   for _, w in ipairs(api.nvim_tabpage_list_wins(tree.tab)) do
@@ -635,6 +685,19 @@ local function make_timeline(tree)
     vim.keymap.set("n", lhs, function() M.jump(tree) end, { buffer = buf, silent = true, nowait = true })
   end
   tree.timeline_buf, tree.timeline_win = buf, win
+  local function on(event, callback)
+    api.nvim_create_autocmd(event, { buffer = buf, callback = function()
+      if api.nvim_get_current_win() == tree.timeline_win then callback() end
+    end })
+  end
+  on("WinEnter", function() scrub.enter(tree) end)
+  on("WinLeave", function() scrub.leave(tree) end)
+  on("BufWinLeave", function() scrub.leave(tree) end)
+  on("CursorMoved", function()
+    local wins = { tree.root_win }
+    for _, slot in ipairs(tree.slots) do wins[#wins + 1] = slot.win end
+    scrub.move(tree, wins)
+  end)
   local typed, err = pcall(api.nvim_win_call, win, function() vim.bo[buf].filetype = "strapstimeline" end)
   if not typed then say("straps: " .. session.cause(err), vim.log.levels.WARN) end
 end
@@ -772,6 +835,7 @@ local function closed(win)
   if not valid(win) then return end
   local tree = tree_of_win(win)
   if not tree then return end
+  if overlay.is(win) then return end
   if is_float(win) then
     schedule_pass(tree)
     return
@@ -868,6 +932,11 @@ function M.setup()
     for _, tree in pairs(trees) do
       if not buf or session.root_of(buf) == tree.root then
         if buf and ev.match == "StrapsRunStart" then tree.closed[buf] = nil end
+        local values = require("straps_eyecandy.config").values
+        if buf and buf ~= tree.root and values.rope and values.animate and tree.tab == api.nvim_get_current_tabpage() then
+          tree.throws = vim.tbl_filter(function(throw) return throw.buf ~= buf end, tree.throws or {})
+          table.insert(tree.throws, { buf = buf, hauling = ev.match == "StrapsRunEnd", at = vim.uv.now() })
+        end
         schedule_pass(tree)
       end
     end

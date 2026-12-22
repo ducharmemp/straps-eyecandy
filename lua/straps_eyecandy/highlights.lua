@@ -47,7 +47,7 @@ local tools = {
 }
 local family_of = {}
 for family, names in pairs(tools) do
-  for _, name in ipairs(names) do family_of[name] = "StrapsEyecandyTool" .. family end
+  for _, name in ipairs(names) do family_of[name] = family end
 end
 
 local function color(group)
@@ -63,13 +63,13 @@ local function pick(candidates, taken)
   return color(candidates[1]), candidates[1]
 end
 
-local function channels(value)
+function M.channels(value)
   return math.floor(value / 65536), math.floor(value / 256) % 256, value % 256
 end
 
 local function mix(from, to, t)
-  local r1, g1, b1 = channels(from)
-  local r2, g2, b2 = channels(to)
+  local r1, g1, b1 = M.channels(from)
+  local r2, g2, b2 = M.channels(to)
   local function lerp(a, b) return math.floor(a + (b - a) * t + 0.5) end
   return lerp(r1, r2) * 65536 + lerp(g1, g2) * 256 + lerp(b1, b2)
 end
@@ -79,7 +79,7 @@ local function luminance(value)
     c = c / 255
     return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
   end
-  local r, g, b = channels(value)
+  local r, g, b = M.channels(value)
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 end
 
@@ -118,7 +118,7 @@ local function on_line(group, base, glyph)
 end
 
 local function vivid(hue)
-  local r, g, b = channels(hue)
+  local r, g, b = M.channels(hue)
   local most = math.max(r, g, b)
   local function widen(c) return math.max(0, most - (most - c) * 2) end
   return widen(r) * 65536 + widen(g) * 256 + widen(b)
@@ -160,8 +160,12 @@ function M.strands()
   return out
 end
 
+function M.family(name)
+  return family_of[name]
+end
+
 function M.tool(name)
-  return config.values.colors and family_of[name] or nil
+  return config.values.colors and family_of[name] and "StrapsEyecandyTool" .. family_of[name] or nil
 end
 
 local function tab_wait()

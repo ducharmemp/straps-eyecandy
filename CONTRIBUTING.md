@@ -19,10 +19,7 @@
 
 `nix develop --no-write-lock-file` gives a shell with the same tools and sets `STRAPS_ROOT` and `STRAPS_RENDER_ROOT` to the flake's pinned revisions when they are unset. `nix flake check --no-write-lock-file` runs every spec against those pinned revisions.
 
-Known issue: neither a current Straps checkout nor the flake's pinned Straps revision passes every spec.
-
-- Against a current Straps checkout, `tests/timeline_spec.lua` reports 3 errors with `straps.registry.define: tool.pa: declare exactly one of capability or capability_resolver`. The fixture at `tests/timeline_spec.lua:841` defines tools without a `capability` field, and current Straps rejects them. The other specs pass.
-- The flake's pinned Straps revision (`40d6c5aa`) has no decorator support. With the `nix develop` defaults, every spec except `tests/setup_spec.lua` fails in `setup()` with `straps_eyecandy: update straps.nvim for decorator support`. `nix flake check` runs the specs against the same revision, so it fails as well.
+Known issue: the flake's pinned Straps revision (`40d6c5aa`) has no decorator support. With the `nix develop` defaults, every spec except `tests/setup_spec.lua` fails in `setup()` with `straps_eyecandy: update straps.nvim for decorator support`. `nix flake check` runs the specs against the same revision, so it fails as well.
 
 ## Documentation
 

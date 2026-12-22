@@ -11,12 +11,12 @@ local slacks, snaps = {}, {}
 
 local moods = {
   { after = 0, label = "Cinch", speed = 1, reach = 0.26 },
-  { after = 15000, label = "Cinch?", speed = 1.3, reach = 0.3 },
-  { after = 30000, label = "CINCH?!", speed = 1.8, reach = 0.36 },
+  { after = 15000, label = "Cinch ♪", speed = 0.8, reach = 0.16 },
   { after = 60000, label = "Cinch zzz", speed = 0.2, reach = 0.08 },
 }
 
-local winners = { y = "cinch", a = "cinch", d = "cinch", p = "cinch", l = "cinch", n = "you" }
+local outcomes = { y = "yes", a = "yes", d = "yes", p = "yes", l = "yes", n = "no" }
+local knots = { yes = "⟦◆⟧", no = "⋈" }
 
 function M.now()
   return vim.uv.hrtime() / 1e6
@@ -42,7 +42,7 @@ function M.analyze(buf)
   local exchanges = {}
   local current
   local function begin()
-    current = { index = #exchanges + 1, finished = 0, failures = {}, calls = {}, open = {} }
+    current = { index = #exchanges + 1, results = {}, rows = {}, calls = {}, open = {} }
     exchanges[current.index] = current
   end
   for _, block in ipairs(require("straps.state").list_blocks(buf)) do
@@ -54,27 +54,32 @@ function M.analyze(buf)
     end
     if current and block.kind ~= "system" then
       local body = api.nvim_buf_get_lines(buf, block.first_lnum - 1, block.last_lnum, false)
-      current.quiet = block.kind == "assistant" and not table.concat(body):find("%S")
+      local waiting = block.kind == "user" or block.kind == "tool_result"
+        or block.kind == "assistant" and not table.concat(body):find("%S")
+      current.waiting = waiting
     end
     if block.kind == "assistant" then
       current.header = block.marker_lnum
+      current.rows[#current.rows + 1] = block.marker_lnum
     elseif block.kind == "tool_use" and type(attrs.id) == "string" then
-      current.calls[attrs.id], current.open[attrs.id] = attrs.name or "tool", true
+      current.calls[attrs.id], current.open[attrs.id] = attrs.name or "tool", block.marker_lnum
     elseif block.kind == "tool_result" and type(attrs.id) == "string" then
       local name = current.calls[attrs.id]
       current.open[attrs.id] = nil
-      current.finished = current.finished + 1
-      if attrs.is_error == true or type(attrs.exit) == "number" and attrs.exit ~= 0 then
-        current.failures[#current.failures + 1] = { name = name, sewn = false }
+      local state = "ok"
+      if session.failed(attrs) then
+        state = "failed"
       else
-        for _, failure in ipairs(current.failures) do
-          if failure.name == name then failure.sewn = true end
+        for _, result in ipairs(current.results) do
+          if result.name == name and result.state == "failed" then result.state = "sewn" end
         end
       end
+      current.results[#current.results + 1] = { name = name, state = state }
     end
   end
   for _, exchange in ipairs(exchanges) do
     exchange.last = exchange == current
+    exchange.quiet = exchange.waiting and next(exchange.open) == nil
   end
   return exchanges
 end
@@ -131,14 +136,12 @@ local function slack_of(buf, exchange, live, base)
 end
 
 function M.of_header(buf, exchange)
-  if not M.enabled() then return end
+  if not M.enabled() then return { results = exchange.results } end
   local live = exchange.last and session.running(buf)
   local strain = live and strain_ms(buf, exchange) or 0
   local children = exchange.last and running_children(buf) or {}
   local names = {}
-  if exchange.finished > 0 then names[#names + 1] = "ratchet" end
   if strain >= M.STRAIN_MS then names[#names + 1] = "strain" end
-  if #exchange.failures > 0 then names[#names + 1] = "stitches" end
   if #children > 0 then names[#names + 1] = "braid" end
   local name = pick(buf, exchange.index, names)
   local springy = exchange.last and slack_of(buf, exchange, live, name) or nil
@@ -149,7 +152,7 @@ function M.of_header(buf, exchange)
     snapped = snaps[buf] and M.now() - snaps[buf] or 0,
     unbuckled = live,
     flashing = flashing,
-    finished = exchange.finished, failures = exchange.failures, children = children,
+    results = exchange.results, children = children,
     heat = math.min(1, math.max(0, (strain - M.STRAIN_MS) / (M.STRAIN_FULL_MS - M.STRAIN_MS))),
   }
 end
@@ -190,11 +193,11 @@ local function win_of(buf)
     return
   end
   local progress = math.min(1, since / M.PULL_MS)
-  local goal = win.winner == "cinch" and 1 or 0
   return {
     name = "tug",
-    position = win.from + (goal - win.from) * (1 - (1 - progress) ^ 3),
-    label = win.winner == "you" and progress == 1 and "ɥɔuᴉƆ" or "Cinch",
+    position = win.from + (0.5 - win.from) * (1 - (1 - progress) ^ 3),
+    label = "Cinch",
+    knot = progress == 1 and knots[win.outcome] or nil,
   }
 end
 
@@ -203,19 +206,19 @@ function M.answered(buf, spec, index)
   for _, choice in ipairs(type(spec) == "table" and spec.choices or {}) do
     if choice.index == index then key = choice.key end
   end
-  local winner = winners[key]
+  local outcome = outcomes[key]
+  if outcome == "no" and M.on_denied then M.on_denied(buf, spec.name) end
   local seen = {}
   while type(buf) == "number" and api.nvim_buf_is_valid(buf) and not seen[buf] do
     seen[buf] = true
-    wins[buf] = winner and { winner = winner, at = M.now(), from = tugs[buf] and tugs[buf].position or 0.5 }
+    wins[buf] = outcome and { outcome = outcome, at = M.now(), from = tugs[buf] and tugs[buf].position or 0.5 }
     tugs[buf] = nil
     buf = vim.b[buf].straps_parent
   end
   require("straps_eyecandy.ticker").smooth.wake()
 end
 
-
-function M.of_draft(buf)
+function M.of_draft(buf, exchange)
   if not M.enabled() then return end
   local asked = session.needs_permission(buf)
   if not asked then tugs[buf] = nil end
@@ -228,6 +231,10 @@ function M.of_draft(buf)
     if not tug.napping and M.on_screen(buf) then require("straps_eyecandy.ticker").smooth.wake() end
     return tug
   end
+  if exchange and not exchange.header and not asked then
+    local springy = slack_of(buf, exchange, exchange.last and session.running(buf), nil)
+    if springy then return { name = springy, smooth = true, snapped = snaps[buf] and M.now() - snaps[buf] or 0 } end
+  end
   return { name = name, depth = sags[buf] and math.min(1, (M.now() - sags[buf]) / M.SAG_MS) or 0 }
 end
 
@@ -237,10 +244,50 @@ end
 
 local draw = {}
 
-function draw.ratchet(cells, effect)
-  for notch = 1, effect.finished do
-    local cell = cells[notch * 2]
-    if cell then cell[1] = "╪" end
+local shapes = { ok = { "╪" }, sewn = { "╫", "╫" }, failed = { "╳", " ", " ", "╳" } }
+
+local function fitting(results, room)
+  local kept, used = {}, 0
+  for i, result in ipairs(results) do
+    kept[i] = result.state
+    used = used + #shapes[result.state] + 1
+  end
+  for _, state in ipairs({ "ok", "sewn" }) do
+    for i = 1, #results do
+      if used <= room then break end
+      if kept[i] == state then
+        kept[i] = false
+        used = used - #shapes[state] - 1
+      end
+    end
+  end
+  return kept, used <= room
+end
+
+function M.failure_count(results)
+  local failed = #vim.tbl_filter(function(result) return result.state == "failed" end, results or {})
+  return failed > 0 and "╳" .. failed or ""
+end
+
+local function draw_results(cells, results, plain, room)
+  local torn = highlights.gradient("Heat", highlights.STEPS)
+  local kept, fits = fitting(results, room)
+  if not fits then
+    for i, char in ipairs(vim.fn.split(M.failure_count(results), "\\zs")) do
+      if cells[i + 1] then cells[i + 1] = { char, torn } end
+    end
+    return
+  end
+  local at = 2
+  for i = 1, #results do
+    if kept[i] then
+      for _, char in ipairs(shapes[kept[i]]) do
+        cells[at] = { char, kept[i] == "failed" and torn or plain[at][2] }
+        at = at + 1
+      end
+      if cells[at] then cells[at] = plain[at] end
+      at = at + 1
+    end
   end
 end
 
@@ -251,30 +298,6 @@ function draw.strain(cells, effect)
     cells[i][2] = group
     local noise = math.sin(i * 12.9898 + at * 78.233) * 43758.5453 % 1
     if noise < 0.15 + 0.35 * effect.heat then cells[i][1] = "≈" end
-  end
-end
-
-function draw.stitches(cells, effect)
-  local room, shown = #cells - 1, {}
-  for _, sewn in ipairs({ false, true }) do
-    for i = #effect.failures, 1, -1 do
-      local width = sewn and 4 or 6
-      if effect.failures[i].sewn == sewn and width <= room then
-        shown[i] = true
-        room = room - width
-      end
-    end
-  end
-  local at = 3
-  for i, failure in ipairs(effect.failures) do
-    if shown[i] then
-      local marks = failure.sewn and { "╫", "╫" } or { "╳", " ", " ", "╳" }
-      for n, mark in ipairs(marks) do
-        local group = failure.sewn and cells[at + n - 1][2] or highlights.gradient("Heat", highlights.STEPS)
-        cells[at + n - 1] = { mark, group }
-      end
-      at = at + #marks + 2
-    end
   end
 end
 
@@ -315,18 +338,24 @@ function draw.snap(cells, effect)
   end
 end
 
-function M.draw(cells, effect)
+function M.draw(cells, effect, room)
+  local plain = {}
+  for i, cell in ipairs(cells) do plain[i] = { cell[1], cell[2] } end
   if effect and draw[effect.name] then draw[effect.name](cells, effect) end
+  if effect and effect.results and #effect.results > 0 then
+    draw_results(cells, effect.results, plain, math.min(#cells, room or #cells) - 1)
+  end
   return cells
 end
 
 function M.tug(effect, width)
   local you, cinch = "⟦ you ⟧", "⟦ " .. effect.label .. " ⟧"
-  local room = width - vim.fn.strdisplaywidth(you .. cinch) - 1
+  local knot = effect.knot or "◆"
+  local room = width - vim.fn.strdisplaywidth(you .. cinch .. knot)
   local left = math.floor(room * effect.position + 0.5)
   local out = { { you, highlights.gradient("You", 1) } }
   vim.list_extend(out, highlights.strap("You", left, "━"))
-  out[#out + 1] = { "◆", "StrapsEyecandyMarkText" }
+  out[#out + 1] = { knot, "StrapsEyecandyMarkText" }
   vim.list_extend(out, highlights.strap("Cinch", room - left, "═"))
   out[#out + 1] = { cinch, highlights.gradient("Cinch", highlights.STEPS) }
   return out
