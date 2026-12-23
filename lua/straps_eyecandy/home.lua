@@ -157,6 +157,7 @@ local function draw(buf, recent)
   for _, mark in ipairs(marks) do
     api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], { end_col = mark[3], hl_group = mark[4] })
   end
+  vim.b[buf].straps_eyecandy_drawn = vim.b[buf].changedtick
   if logo_at then buckle.place(buf, logo_at, pad) else buckle.stop() end
   for lhs in pairs(vim.b[buf].straps_eyecandy_keys or {}) do pcall(vim.keymap.del, "n", lhs, { buffer = buf }) end
   local used = {}
@@ -181,7 +182,6 @@ local function draw(buf, recent)
     local pos = vim.fn.getmousepos()
     local same = pressed and pos.winid == pressed.win and pos.line == pressed.line
     local row = same and rows[pos.line]
-    if logo_at and same and pos.line > logo_at and pos.line <= logo_at + buckle.HEIGHT then buckle.spin() end
     pressed = nil
     if not row then return end
     row.run()
@@ -222,6 +222,7 @@ function M.open()
       local shown = vim.fn.win_findbuf(other)[1]
       if shown then
         api.nvim_set_current_win(shown)
+        if M.recolor and vim.b[other].straps_eyecandy_drawn ~= vim.b[other].changedtick then M.recolor() end
         return other
       end
       api.nvim_buf_delete(other, { force = true })
@@ -254,16 +255,18 @@ function M.open()
   api.nvim_create_autocmd({ "VimResized", "WinResized" }, { group = group, callback = function()
     if api.nvim_buf_is_valid(buf) then draw(buf, recent) end
   end })
-  function M.recolor()
+  local function recolor()
     vim.schedule(function()
       buckle.forget()
       if api.nvim_buf_is_valid(buf) then draw(buf, recent) end
     end)
   end
-  api.nvim_create_autocmd("ColorScheme", { group = group, callback = M.recolor })
-  api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "termguicolors", "background" }, callback = M.recolor })
+  M.recolor = recolor
+  api.nvim_create_autocmd("ColorScheme", { group = group, callback = recolor })
+  api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "termguicolors", "background" }, callback = recolor })
   api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, callback = function()
-    chosen[buf], M.recolor = nil, nil
+    chosen[buf] = nil
+    if M.recolor == recolor then M.recolor = nil end
     vim.schedule(function() pcall(api.nvim_del_augroup_by_id, group) end)
   end })
   return buf

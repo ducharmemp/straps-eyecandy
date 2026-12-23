@@ -473,7 +473,7 @@ describe("compaction black hole on the real core", function()
       vim.system = function(argv, opts, done)
         if not (type(opts) == "table" and opts.stdin and tostring(argv[1]):find("curl")) then return system(argv, opts, done) end
         local part = { type = "text", text = "SUMMARY" }
-        if #(vim.json.decode(opts.stdin).tools or {}) > 0 then
+        if not opts.stdin:find("Write a historical handoff", 1, true) then
           _G.turns = _G.turns + 1
           part = _G.turns < 3 and { type = "tool_use", id = "tool-" .. _G.turns, name = "record", input = { n = _G.turns } } or { type = "text", text = "FINISHED" }
         end

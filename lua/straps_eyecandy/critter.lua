@@ -7,7 +7,7 @@ local M = { SLEEP_MS = 30000, SHOCK_MS = 1300, SEW_MS = 2200, SHRUG_MS = 1800, C
   ALERT_MS = 300, MOVE_MS = 33, CRAWL_MS = 70, WORK_MS = 180, SLEEP_TICK_MS = 700, SOONEST_MS = 16 }
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace("straps_eyecandy_critter")
-local COLUMNS_PER_SECOND, ROWS_PER_SECOND, STATUS_ROOM, LOOP_SPACING, MAIN_ROOM = 70, 16, 9, 5, 10
+local COLUMNS_PER_SECOND, ROWS_PER_SECOND, STATUS_ROOM, LOOP_SPACING, MAIN_ROOM, LINES_UP = 70, 16, 9, 5, 10, 3
 local CLICKS = { "<LeftMouse>", "<2-LeftMouse>" }
 local actors, memories, analyses, attached, clicks, placed = {}, {}, {}, {}, {}, {}
 local timer, home, alert_until, last_frame, home_buf
@@ -139,24 +139,46 @@ local function stand(view, name, header, reach, beat)
 end
 
 local function crawl(view, header, reach, t)
-  local from, to, up = layout.above(view, header, api.nvim_strwidth(STRETCHED), reach)
+  local width, lnum = api.nvim_strwidth(STRETCHED), header
+  local from, to, up = layout.above(view, header, width, reach)
+  while not from and lnum > math.max(view.top, header - LINES_UP) do
+    lnum = lnum - 1
+    from, to = layout.free(view, lnum, width)
+    if from then to, up = math.min(to, from + layout.PACING), 0 end
+  end
   if not from then return end
   local span, step = math.max(1, to - from), math.floor(t / 240)
-  return { name = "think", lnum = header, up = up, x = from + math.abs(step % (2 * span) - span), crawling = true,
+  return { name = "think", lnum = lnum, up = up, x = from + math.abs(step % (2 * span) - span), crawling = true,
     text = step % 2 == 0 and STRETCHED or LEVEL }
 end
 
+local function calls_with_room(view, calls)
+  return api.nvim_win_call(view.win, function()
+    local list = {}
+    for _, call in ipairs(calls) do
+      local folded = fn.foldclosed(call.lnum)
+      local lnum = folded ~= -1 and folded or call.lnum
+      local texts = working[highlights.family(call.name)] or waiting
+      local width = widest(texts)
+      local from = layout.free(view, lnum, width)
+      if from then list[#list + 1] = { lnum = lnum, name = call.name, texts = texts, width = width, from = from } end
+    end
+    return list
+  end)
+end
+
 local function work(view, calls, beat, t)
+  calls = calls_with_room(view, calls)
+  if #calls == 0 then return end
   local call = calls[math.floor(t / 1100) % #calls + 1]
-  local texts = working[highlights.family(call.name)] or waiting
-  local width = widest(texts)
-  local folded = api.nvim_win_call(view.win, function() return fn.foldclosed(call.lnum) end)
-  local lnum = folded ~= -1 and folded or call.lnum
-  local from = layout.free(view, lnum, width)
-  if not from then return end
+  local texts, width, from = call.texts, call.width, call.from
   local reserved = from + STATUS_ROOM + width <= view.right and STATUS_ROOM or 1
   if from + reserved + width - 1 > view.right then reserved = 0 end
-  return { name = "work", tool = call.name, lnum = lnum, x = from + reserved, text = texts[beat % #texts + 1] }
+  return { name = "work", tool = call.name, lnum = call.lnum, x = from + reserved, text = texts[beat % #texts + 1] }
+end
+
+local function header_line(view, exchange)
+  return exchange and view.rows[exchange.header] and exchange.header or view.draft
 end
 
 local function choose(view, found, t)
@@ -167,18 +189,17 @@ local function choose(view, found, t)
   if view.draft and not view.rows[view.draft] and view.bottom < view.draft then return peek(view, memory, asked, beat) end
   memory.hidden_from = view.blocks
   local reach = math.min(headers.WIDEST, view.right - view.left + 1)
-  local header = exchange and exchange.header or view.draft
+  local header = header_line(view, exchange)
   local header_reach = header == view.draft and reach or headers.WIDTH
-  if not header then return end
   if asked then return view.draft and stand(view, "tug", view.draft, reach, beat) end
   for _, name in ipairs({ "shrug", "shock", "sew" }) do
-    if memory[name] and t < memory[name] then return stand(view, name, header, header_reach, beat) end
+    if header and memory[name] and t < memory[name] then return stand(view, name, header, header_reach, beat) end
   end
   if running and #found.calls > 0 then
     local spot = work(view, found.calls, beat, t)
     if spot then return spot end
   end
-  if running then return crawl(view, header, header_reach, t) end
+  if running then return header and crawl(view, header, header_reach, t) end
   if not view.draft then return end
   if memory.cheer and t < memory.cheer then return stand(view, "cheer", view.draft, reach, beat) end
   if memory.still and t - memory.still > M.SLEEP_MS then return stand(view, "sleep", view.draft, reach, math.floor(t / M.SLEEP_TICK_MS)) end
@@ -344,7 +365,7 @@ function M.frame()
   local view = layout.read(win, buf, t, main.name == "sleep")
   local spot = choose(view, found, t)
   if spot and layout.row(view, spot) then place(view, main, spot, highlights.gradient("Cinch", 1), t) else hide(main) end
-  local family = draw_children(view, found.exchange and found.exchange.header, spot, t)
+  local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t)
   if main.path or main.spark or spot and main.mark and main.x ~= spot.x then return M.MOVE_MS end
   if family or spot and spot.crawling then return M.CRAWL_MS end
   return (main.name == "sleep" or not spot) and M.SLEEP_TICK_MS or M.WORK_MS

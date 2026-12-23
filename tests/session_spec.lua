@@ -28,7 +28,7 @@ local function same_transcript(before)
 end
 local function request()
   c.lua([[
-    require("straps.dock").defer(_G.s, { kind = "confirm", mode = "deferred", present = function() end,
+    require("straps.dock").defer(_G.s, { mode = "deferred", present = function() end,
       done = function(i) _G.decided = i end, spec = { name = "bash", target = "ls", title = "allow bash", preview = "ls -la",
         choices = { { key = "y", label = "yes", index = 1 } } } })
   ]])
@@ -191,7 +191,7 @@ describe("statusline", function()
     start()
     c.lua([[local child = vim.api.nvim_create_buf(false, true)
       vim.b[child].straps_session, vim.b[child].straps_parent = true, _G.s
-      require("straps.dock").defer(child, { kind = "confirm", present = function() end })]])
+      require("straps.dock").defer(child, { present = function() end })]])
     c.settle()
     assert(c.see("⟦ NEEDS YOU ⟧"))
   end)

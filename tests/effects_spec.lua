@@ -74,7 +74,7 @@ local function count(text, piece)
   return select(2, text:gsub(piece, ""))
 end
 local function request()
-  c.lua([[require("straps.dock").defer(_G.s, { kind = "confirm", mode = "deferred", present = function() end, done = function() end,
+  c.lua([[require("straps.dock").defer(_G.s, { mode = "deferred", present = function() end, done = function() end,
     spec = { name = "bash", target = "SENTINEL", title = "SENTINEL", preview = "SENTINEL",
       choices = { { key = "y", label = "yes", index = 1 } } } })]])
   c.settle(200)
@@ -600,7 +600,7 @@ describe("answering a request", function()
   local function ask(buf)
     c.lua([=[
       _G.answers = {}
-      require("straps.dock").defer(... or _G.s, { kind = "confirm", mode = "deferred", present = function() end,
+      require("straps.dock").defer(... or _G.s, { mode = "deferred", present = function() end,
         done = function(...) _G.answers[#_G.answers + 1] = { select("#", ...), ... } end,
         spec = { name = "bash", target = "ls", title = "allow bash", preview = "ls",
           choices = { { key = "y", label = "yes", index = 1 }, { key = "n", label = "no", index = 2 },
@@ -653,7 +653,7 @@ describe("answering a request", function()
         require("straps.permission_review").remove(entry)
         entry.done(2)
       end
-      require("straps.dock").defer(_G.s, { kind = "confirm", mode = "deferred", present = function() end, done = function() end,
+      require("straps.dock").defer(_G.s, { mode = "deferred", present = function() end, done = function() end,
         spec = { name = "bash", target = "ls", title = "allow bash", preview = "ls",
           choices = { { key = "y", label = "yes", index = 1 } } } })
     ]=])
@@ -783,6 +783,7 @@ describe("sag", function()
     c.lua([[require("straps.ui").apply_render(_G.s)]])
     assert(draft().text:find("▁", 1, true))
     c.input("ix")
+    vim.wait(120, function() return not draft().text:find("▁", 1, true) end, 5)
     assert.is_nil(draft().text:find("▁", 1, true))
   end)
   it("droops deepest in the middle, over eight seconds after thirty", function()

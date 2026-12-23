@@ -46,7 +46,7 @@ function M.show(overlay, lines, marks)
   end
 end
 
-function M.join(cells, width)
+local function join(cells, width)
   local parts, spans, byte = {}, {}, 0
   for col = 1, width do
     local cell, last = cells[col], spans[#spans]
@@ -61,7 +61,7 @@ end
 function M.show_cells(overlay, cells)
   local lines, marks = {}, {}
   for row = 1, overlay.height do
-    local text, spans = M.join(cells[row] or {}, overlay.width)
+    local text, spans = join(cells[row] or {}, overlay.width)
     lines[row] = text
     for _, span in ipairs(spans) do marks[#marks + 1] = { row - 1, unpack(span) } end
   end

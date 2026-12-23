@@ -311,7 +311,7 @@ tug of war ~
     Cinch needs your permission. It whistles after 15 seconds and naps
     after 60. A yes buckles the knot, `━━⟦◆⟧══`, and a no ties a bow,
     `━━⋈══`, both in the middle. After you answer one of core's
-    modal prompts or a policy consent request, the header shows neither.
+    modal prompts, the header shows neither.
 
 sag ~
     `⟦ you ⟧ … ━━▂▂▁▁▂▂━━`
@@ -578,12 +578,14 @@ current window, when that session is not a subagent's:
     nothing is running        it rests, and sleeps after 30 seconds; it cheers
                               first when a run ended without an error
 
-It stands only on empty cells. With no room, it hides. The buffer's text does
-not change, and it opens no window.
+When a long answer pushes the newest header above the window, Cinch and the
+belt loops stay by your message instead. Cinch stands only on empty cells.
+With no room, it hides. The buffer's text does not change, and it opens no
+window.
 
 Cost: in five runs of `tests/bench_critter.lua` at 100x40, Cinch and the
-headers together took a median of 20 ms of work per second during a run and
-1 ms per second while Cinch slept. With the option off, the extension does not
+headers together took a median of 22 ms of work per second during a run and
+2 ms per second while Cinch slept. With the option off, the extension does not
 load it.
 
 Limits ~
@@ -600,10 +602,11 @@ Limits ~
 11. HOME SCREEN                                         *straps-eyecandy-home*
 
 In a window with at least 36 rows and with 'termguicolors' on, the logo is a
-turning buckle. It turns three times and rests; click it to turn it again. Any
-other window with at least 26 rows shows the name in block letters. A smaller
-window shows a one-line strap. "Start a new chat" opens the session at once,
-and a strap buckles up over it for a third of a second. Any key ends that.
+turning buckle. It turns while the home screen is in the current tab; with
+`animate = false` it stays still. Any other window with at least 26 rows shows
+the name in block letters. A smaller window shows a one-line strap. "Start a
+new chat" opens the session at once, and a strap buckles up over it for a
+third of a second. Any key ends that.
 
 Each recent chat shows its strap between the title and the time. Its pattern
 is the chat's weave, described in |straps-eyecandy-agents|. Its length, 3 to 8

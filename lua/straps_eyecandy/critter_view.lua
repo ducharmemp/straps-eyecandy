@@ -2,6 +2,7 @@ local headers = require("straps_eyecandy.headers")
 local M = { MAX_AGE_MS = 500, ASLEEP_AGE_MS = 5000, PACING = 8 }
 local api, fn = vim.api, vim.fn
 local cached = {}
+local progress_ns, critter_ns = api.nvim_create_namespace("straps_progress"), api.nvim_create_namespace("straps_eyecandy_critter")
 local strapped = { user = true, assistant = true, system = true }
 
 function M.forget()
@@ -43,6 +44,30 @@ local function read_lines(view, win, markers)
   end)
 end
 
+local function chunks_width(chunks)
+  local width = 0
+  for _, chunk in ipairs(chunks) do width = width + api.nvim_strwidth(chunk[1]) end
+  return width
+end
+
+local function block_virtual_text(view)
+  for lnum, row in pairs(view.rows) do
+    local finish = view.ends[row]
+    for _, mark in ipairs(api.nvim_buf_get_extmarks(view.buf, -1, { lnum - 1, 0 }, { lnum - 1, -1 }, { details = true, type = "virt_text" })) do
+      local how = mark[4]
+      if how.virt_text_win_col and how.ns_id ~= critter_ns then finish = math.max(finish, view.left + how.virt_text_win_col + chunks_width(how.virt_text) - 1)
+      elseif how.virt_text_pos == "eol" then finish = finish + 1 + chunks_width(how.virt_text)
+      elseif how.virt_text_pos == "right_align" or how.virt_text_pos == "eol_right_align" then finish = view.right end
+    end
+    view.ends[row] = math.min(finish, view.right)
+  end
+end
+
+local function progress_key(buf)
+  local mark = api.nvim_buf_get_extmarks(buf, progress_ns, 0, -1, { details = true, limit = 1 })[1]
+  return mark and mark[2] .. ":" .. chunks_width(mark[4].virt_text or {}) or ""
+end
+
 local function border_width(border, side)
   if type(border) ~= "table" then return 0 end
   local part = border[(side - 1) % #border + 1]
@@ -70,7 +95,7 @@ function M.read(win, buf, now, asleep)
   local top = api.nvim_win_call(win, fn.winsaveview)
   local key = table.concat({ win, buf, api.nvim_buf_get_changedtick(buf), top.topline, top.leftcol,
     fn.screenpos(win, api.nvim_buf_line_count(buf), 1).row, api.nvim_win_get_width(win), api.nvim_win_get_height(win),
-    #api.nvim_tabpage_list_wins(0), fn.getwininfo(win)[1].textoff, fn.line("w$", win) }, ":")
+    #api.nvim_tabpage_list_wins(0), fn.getwininfo(win)[1].textoff, fn.line("w$", win), progress_key(buf) }, ":")
   if cached.key == key and now - cached.at < (asleep and M.ASLEEP_AGE_MS or M.MAX_AGE_MS) then return cached.view end
   local state = require("straps.state")
   local info = fn.getwininfo(win)[1]
@@ -78,6 +103,7 @@ function M.read(win, buf, now, asleep)
   local view = { win = win, buf = buf, top = fn.line("w0", win), bottom = fn.line("w$", win), left = info.wincol + info.textoff,
     right = info.wincol + info.width - 1, rows = {}, ends = {}, lines = {}, blocks = #blocks, draft = draft and draft + 1 }
   read_lines(view, win, marker_widths(blocks, view.draft))
+  block_virtual_text(view)
   local first = info.winrow + info.winbar
   for row = first, first + info.height - 1 do view.ends[row] = view.ends[row] or view.right end
   block_floats(view)

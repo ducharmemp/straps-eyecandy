@@ -1,8 +1,7 @@
 local highlights = require("straps_eyecandy.highlights")
 local config = require("straps_eyecandy.config")
-local overlay = require("straps_eyecandy.overlay")
 local palettes = require("straps_eyecandy.palette")
-local M = { WIDTH = 48, HEIGHT = 18, FRAMES = 90, FRONT = 45, TURNS = 3, TICK_MS = 63 }
+local M = { WIDTH = 48, HEIGHT = 18, FRAMES = 90, FRONT = 45, TICK_MS = 63 }
 local api = vim.api
 local ns = api.nvim_create_namespace("straps_eyecandy_buckle")
 local GROUP = "StrapsEyecandyLogo"
@@ -103,30 +102,23 @@ function M.frame(index)
   local turn = index / M.FRAMES * 2 * math.pi
   local scene, frame = scene_at(turn), {}
   for row = 1, M.HEIGHT do
-    local cells = {}
+    local chunks = {}
     for col = 1, M.WIDTH do
       local upper, lower = pixel(scene, turn, col, row * 2 - 2), pixel(scene, turn, col, row * 2 - 1)
-      if upper or lower then cells[col] = { upper and "▀" or "▄", group_of(upper or lower, upper and lower or nil) } end
+      local char = upper and "▀" or lower and "▄" or " "
+      local group, last = (upper or lower) and group_of(upper or lower, upper and lower or nil) or nil, chunks[#chunks]
+      if last and last[2] == group then last[1] = last[1] .. char else chunks[#chunks + 1] = { char, group } end
     end
-    local text, marks = overlay.join(cells, M.WIDTH)
-    frame[row] = { text = text, marks = marks }
+    frame[row] = chunks
   end
   frames[index] = frame
   return frame
 end
 
 local function show(logo, index)
-  local lines = {}
-  local frame = M.frame(index)
-  for row, line in ipairs(frame) do lines[row] = logo.pad .. line.text end
-  vim.bo[logo.buf].modifiable = true
-  api.nvim_buf_set_lines(logo.buf, logo.row, logo.row + M.HEIGHT, false, lines)
-  vim.bo[logo.buf].modifiable = false
-  api.nvim_buf_clear_namespace(logo.buf, ns, 0, -1)
-  for row, line in ipairs(frame) do
-    for _, mark in ipairs(line.marks) do
-      api.nvim_buf_set_extmark(logo.buf, ns, logo.row + row - 1, #logo.pad + mark[1], { end_col = #logo.pad + mark[2], hl_group = mark[3] })
-    end
+  for row, chunks in ipairs(M.frame(index)) do
+    api.nvim_buf_set_extmark(logo.buf, ns, logo.row + row - 1, 0,
+      { id = row, virt_text = vim.list_extend({ { logo.pad } }, chunks), virt_text_pos = "overlay", hl_mode = "combine" })
   end
   logo.index = index
 end
@@ -138,24 +130,26 @@ local function halt(logo)
   logo.timer = nil
 end
 
+local function room(logo)
+  if not api.nvim_buf_is_valid(logo.buf) then return false end
+  local lines = api.nvim_buf_get_lines(logo.buf, logo.row, logo.row + M.HEIGHT, false)
+  return #lines == M.HEIGHT and not table.concat(lines):find("%S")
+end
+
 function M.step()
   local logo = playing
   if not logo then return end
-  if not api.nvim_buf_is_valid(logo.buf) then return M.stop() end
+  if not room(logo) then return M.stop() end
   if not config.values.animate then
-    logo.left = 0
     show(logo, M.FRONT)
+    return halt(logo)
   end
-  if logo.left == 0 then return halt(logo) end
-  logo.left = logo.left - 1
+  if vim.fn.bufwinid(logo.buf) == -1 then return end
   show(logo, (logo.index + 1) % M.FRAMES)
 end
 
-function M.spin()
-  local logo = playing
-  if not logo or not config.values.animate then return end
-  logo.left = M.TURNS * M.FRAMES + (M.FRONT - logo.index) % M.FRAMES
-  if logo.timer then return end
+local function start(logo)
+  if logo.timer or not config.values.animate then return end
   logo.timer = vim.uv.new_timer()
   logo.timer:start(M.TICK_MS, M.TICK_MS, vim.schedule_wrap(function()
     if playing == logo and logo.timer then M.step() end
@@ -163,20 +157,22 @@ function M.spin()
 end
 
 function M.stop()
-  if playing then halt(playing) end
+  if not playing then return end
+  halt(playing)
+  if api.nvim_buf_is_valid(playing.buf) then api.nvim_buf_clear_namespace(playing.buf, ns, 0, -1) end
   playing = nil
 end
 
 function M.place(buf, row, pad)
   if playing and playing.buf == buf then
     playing.row, playing.pad = row, pad
-    return show(playing, playing.index)
+    show(playing, playing.index)
+    return start(playing)
   end
   M.stop()
-  playing = { buf = buf, left = 0 }
-  playing.row, playing.pad = row, pad
+  playing = { buf = buf, row = row, pad = pad }
   show(playing, M.FRONT)
-  M.spin()
+  start(playing)
 end
 
 function M.running()

@@ -177,7 +177,9 @@ describe("the buckle on the home screen", function()
     local function brightness()
       return c.lua([[local total, count = 0, 0
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces().straps_eyecandy_buckle, 0, -1, { details = true })) do
-          total, count = total + bit.rshift(vim.api.nvim_get_hl(0, { name = mark[4].hl_group }).fg or 0, 16), count + 1
+          for _, chunk in ipairs(mark[4].virt_text) do
+            if chunk[2] then total, count = total + bit.rshift(vim.api.nvim_get_hl(0, { name = chunk[2] }).fg or 0, 16), count + 1 end
+          end
         end
         return total / count]])
     end
@@ -227,26 +229,99 @@ describe("the buckle on the home screen", function()
     assert(prong(front) > 12, tostring(prong(front)))
     assert(prong(0) < prong(front) / 2, tostring(prong(0)))
   end)
-  it("turns three times, rests facing forward, and a click starts it again", function()
+  it("keeps turning without a change to the buffer's text", function()
     home(40)
+    local seen = buckle([[local first, indexes, tick = buckle.index(), {}, vim.b.changedtick
+      for _ = 1, 10 * buckle.FRAMES do buckle.step() indexes[buckle.index()] = true end
+      return { same = first == buckle.index(), distinct = vim.tbl_count(indexes), running = buckle.running(), changes = vim.b.changedtick - tick }]])
+    assert.are.same({ same = true, distinct = 90, running = true, changes = 0 }, seen)
+    local before = buckle("return buckle.index()")
+    c.settle(300)
+    assert.are_not.equal(before, buckle("return buckle.index()"))
+  end)
+  it("lets a mapping wait for a key while it turns", function()
+    home(40)
+    c.lua([[vim.v.errmsg = ""
+      vim.keymap.set("n", "Z", function() _G.got = vim.fn.getcharstr() return "" end, { expr = true, buffer = true, nowait = true })]])
+    vim.rpcrequest(c.job, "nvim_input", "Z")
+    vim.wait(400, function() return false end, 20)
+    vim.rpcrequest(c.job, "nvim_input", "x")
+    vim.wait(150, function() return false end, 20)
+    assert.is_false(vim.rpcrequest(c.job, "nvim_get_mode").blocking)
+    assert.are.same({ "x", "" }, c.lua([[return { _G.got or "nothing", vim.v.errmsg }]]))
+  end)
+  it("leaves nothing behind when the window gets too small for it", function()
+    home(40)
+    assert(metal() > 5)
+    c.lua([[vim.o.lines = 34]])
+    c.settle(200)
+    assert.are.equal(0, metal())
+    assert.are.same({}, c.lua([[return vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces().straps_eyecandy_buckle, 0, -1, {})]]))
+  end)
+  it("stops when :edit empties the home screen, and turns when home opens again", function()
+    home(40)
+    vim.rpcrequest(c.job, "nvim_input", ":e<CR>")
+    vim.wait(400, function() return false end, 20)
+    assert.is_false(vim.rpcrequest(c.job, "nvim_get_mode").blocking)
+    assert.is_false(buckle("return buckle.running()"))
+    c.lua([[vim.cmd("StrapsHome")]])
+    c.settle(200)
     assert.is_true(buckle("return buckle.running()"))
-    local seen = buckle([[buckle.spin()
-      local first, steps, indexes = buckle.index(), 0, {}
-      while buckle.running() and steps < 2000 do buckle.step() steps = steps + 1 indexes[buckle.index()] = true end
-      return { first = first, steps = steps, index = buckle.index(), distinct = vim.tbl_count(indexes) }]])
-    assert.are.equal(45, seen.index)
-    assert.are.equal(90, seen.distinct)
-    assert.are.equal(270 + (45 - seen.first) % 90 + 1, seen.steps)
-    c.click("▀▀▀")
-    assert.is_true(buckle("return buckle.running()"))
+    assert(metal() > 5)
     assert(c.see("Start a new chat"))
+    c.lua([[vim.cmd("enew") vim.cmd("StrapsHome")]])
+    c.settle(200)
+    assert.is_true(buckle("return buckle.running()"))
+  end)
+  it(":StrapsHome leaves the cursor in place on a home screen that is intact", function()
+    home(40)
+    c.lua([[vim.cmd("normal! G0")]])
+    local before = c.lua([[return vim.api.nvim_win_get_cursor(0)]])
+    c.lua([[vim.cmd("StrapsHome")]])
+    c.settle(200)
+    assert.are.same(before, c.lua([[return vim.api.nvim_win_get_cursor(0)]]))
+  end)
+  it(":StrapsHome repairs home after an older, renamed one closes", function()
+    home(40)
+    c.lua([[vim.cmd("file other") local old = vim.api.nvim_get_current_win()
+      vim.cmd("tabnew") vim.cmd("StrapsHome") vim.api.nvim_win_close(old, true)]])
+    c.settle(200)
+    c.lua([[vim.cmd("edit")]])
+    c.settle(100)
+    assert.is_nil(c.find("Start a new chat"))
+    c.lua([[vim.cmd("StrapsHome")]])
+    assert(c.see("Start a new chat"))
+  end)
+  it("stops when deleted lines move the menu into its place", function()
+    home(40)
+    c.lua([[vim.bo.modifiable = true vim.cmd("silent 1,5delete _")]])
+    c.settle(200)
+    assert.is_false(buckle("return buckle.running()"))
+    assert(c.see("Start a new chat"))
+  end)
+  it("pauses while the home screen is only in another tab", function()
+    home(40)
+    c.lua([[vim.cmd("tabnew")]])
+    local before = buckle("return buckle.index()")
+    c.settle(300)
+    assert.are.equal(before, buckle("return buckle.index()"))
+    c.lua([[vim.cmd("tabprevious")]])
+    c.settle(300)
+    assert.are_not.equal(before, buckle("return buckle.index()"))
+  end)
+  it("turns again when animate comes back on", function()
+    home(40)
+    c.lua([[require("straps_eyecandy").setup({ animate = false })]])
+    c.settle(200)
+    assert.is_false(buckle("return buckle.running()"))
+    c.lua([[require("straps_eyecandy").setup({})]])
+    c.settle(200)
+    assert.is_true(buckle("return buckle.running()"))
   end)
   it("animate = false draws the resting frame and no other", function()
     home(40, { animate = false })
     assert(metal() > 5)
     assert.are.same({ false, 45 }, buckle("return { buckle.running(), buckle.index() }"))
-    c.click("▀▀▀")
-    assert.is_false(buckle("return buckle.running()"))
     c.input("n")
     assert.are.equal(1, c.lua([[return #vim.api.nvim_tabpage_list_wins(0)]]))
   end)
@@ -267,7 +342,6 @@ describe("the buckle on the home screen", function()
       assert(c.see("Start a new chat"))
       c.lua([[vim.cmd("vsplit") vim.cmd("wincmd " .. ...)]], side)
       c.settle(200)
-      while c.lua([[return require("straps_eyecandy.buckle").running()]]) do c.lua([[require("straps_eyecandy.buckle").step()]]) end
       local function press(text)
         local at = c.lua([[local text = ...
           vim.cmd("redraw")
@@ -281,8 +355,6 @@ describe("the buckle on the home screen", function()
         c.mouse(at[1], at[2] + 1)
         c.settle(150)
       end
-      press("▀")
-      assert.is_true(c.lua([[return require("straps_eyecandy.buckle").running()]]), side)
       press("Start a new chat")
       assert.is_true(c.lua([[return vim.b.straps_session == true]]), side)
       if side == "h" then c.stop() end
@@ -296,15 +368,17 @@ describe("the buckle on the home screen", function()
         for name, id in pairs(vim.api.nvim_get_namespaces()) do
           if name == "straps_eyecandy_buckle" then
             for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, id, 0, -1, { details = true })) do
-              local hl = vim.api.nvim_get_hl(0, { name = mark[4].hl_group })
-              if not hl.fg then bare = bare + 1 end
-              out[#out + 1] = hl.fg or 0
+              for _, chunk in ipairs(mark[4].virt_text) do
+                local hl = chunk[2] and vim.api.nvim_get_hl(0, { name = chunk[2] })
+                if hl and not hl.fg then bare = bare + 1 end
+                if hl then out[#out + 1] = hl.fg or 0 end
+              end
             end
           end
         end
         return { colors = out, bare = bare }]])
     end
-    c.lua([[require("straps_eyecandy.buckle").spin = function() end require("straps_eyecandy.config").values.animate = false]])
+    c.lua([[require("straps_eyecandy.config").values.animate = false]])
     local before = looks()
     c.lua([[vim.cmd("colorscheme blue")]])
     c.settle(300)
@@ -315,7 +389,7 @@ describe("the buckle on the home screen", function()
   end)
   it("keeps its colors when the colorscheme changes in another tab", function()
     home(40)
-    c.lua([[require("straps_eyecandy.buckle").spin = function() end require("straps_eyecandy.config").values.animate = false]])
+    c.lua([[require("straps_eyecandy.config").values.animate = false]])
     c.lua([[vim.cmd("tabnew") vim.cmd("tabprevious")]])
     c.settle(300)
     c.lua([[vim.cmd("tabnext") vim.cmd("colorscheme blue")]])
@@ -323,9 +397,14 @@ describe("the buckle on the home screen", function()
     c.lua([[vim.cmd("tabprevious")]])
     c.settle(100)
     local out = c.lua([[local id = vim.api.nvim_create_namespace("straps_eyecandy_buckle")
-      local marks, bare = vim.api.nvim_buf_get_extmarks(0, id, 0, -1, { details = true }), 0
-      for _, mark in ipairs(marks) do if not vim.api.nvim_get_hl(0, { name = mark[4].hl_group }).fg then bare = bare + 1 end end
-      return { #marks, bare }]])
+      local colored, bare = 0, 0
+      for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, id, 0, -1, { details = true })) do
+        for _, chunk in ipairs(mark[4].virt_text) do
+          if chunk[2] then colored = colored + 1 end
+          if chunk[2] and not vim.api.nvim_get_hl(0, { name = chunk[2] }).fg then bare = bare + 1 end
+        end
+      end
+      return { colored, bare }]])
     assert(out[1] > 50)
     assert.are.equal(0, out[2])
   end)
@@ -333,7 +412,7 @@ describe("the buckle on the home screen", function()
     home(40)
     local used = buckle([=[local names = {}
       for i = 0, buckle.FRAMES - 1 do
-        for _, row in ipairs(buckle.frame(i)) do for _, mark in ipairs(row.marks) do names[mark[3]] = true end end
+        for _, row in ipairs(buckle.frame(i)) do for _, chunk in ipairs(row) do if chunk[2] then names[chunk[2]] = true end end end
       end
       return vim.tbl_count(names)]=])
     assert(used > 100 and used < 1500, tostring(used))

@@ -65,9 +65,16 @@ function H.child(opts, size, args)
     vim.wait(ms or 120, function() return false end, 10)
   end
 
+  function child.flush()
+    if vim.rpcrequest(child.job, "nvim_get_mode").blocking then return end
+    child.lua([[vim.schedule(function() _G.flushed = true end)]])
+    assert(vim.wait(1500, function()
+      return child.lua([[local done = _G.flushed _G.flushed = nil return done]])
+    end, 5), "child did not process queued events")
+  end
   function child.input(keys)
     vim.rpcrequest(child.job, "nvim_input", keys)
-    child.settle()
+    child.flush()
   end
 
   function child.mode()
@@ -113,13 +120,14 @@ function H.child(opts, size, args)
     for _, kind in ipairs({ "press", "release" }) do
       local at = kind == "release" and release_row or row
       vim.rpcrequest(child.job, "nvim_input_mouse", "left", kind, "", 0, at - 1, col - 1)
+      if release_row and kind == "press" then child.flush() end
     end
     child.settle(60)
   end
 
   function child.session()
     child.lua([[vim.cmd("Straps") vim.cmd("only") _G.s = vim.api.nvim_get_current_buf()]])
-    child.settle()
+    child.flush()
     local mode = vim.rpcrequest(child.job, "nvim_get_mode")
     assert(not mode.blocking, "opening a session blocked input in mode " .. mode.mode)
   end
@@ -138,7 +146,7 @@ function H.child(opts, size, args)
 
   child.lua([[for _, path in ipairs({ ... }) do vim.opt.rtp:prepend(path) end]], render_root, straps_root, root)
   if opts ~= false then child.lua(BOOT, opts or {}) end
-  child.settle(250)
+  child.flush()
   return child
 end
 

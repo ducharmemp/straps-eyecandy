@@ -36,8 +36,9 @@ local function talk()
   c.lua([[_G.say("user", "question") _G.say("assistant", "answer")]])
   c.settle(150)
 end
-local function covered()
+local function covered(advance)
   return c.lua([[
+    if ... then _G.clock = _G.clock + ... require("straps_eyecandy.critter_view").forget() _G.critter.frame() end
     vim.cmd("redraw")
     local ns = vim.api.nvim_get_namespaces().straps_eyecandy_critter
     local sprites, bad = _G.critter.sprites(), {}
@@ -65,7 +66,7 @@ local function covered()
       vim.api.nvim_buf_set_extmark(_G.s, ns, mark[2], mark[3], { id = mark[1], virt_text = how.virt_text, virt_text_win_col = how.virt_text_win_col,
         hl_mode = how.hl_mode, priority = how.priority })
     end
-    return bad]])
+    return bad]], advance)
 end
 after_each(function() c.stop() end)
 
@@ -346,7 +347,7 @@ end)
 describe("requests", function()
   local function ask()
     c.lua([[_G.use("a", "bash")
-      require("straps.dock").defer(_G.s, { kind = "confirm", mode = "deferred", present = function() end, done = function() end,
+      require("straps.dock").defer(_G.s, { mode = "deferred", present = function() end, done = function() end,
         spec = { name = "bash", target = "ls", title = "allow bash", preview = "ls",
           choices = { { key = "y", label = "yes", index = 1 }, { key = "n", label = "no", index = 2 } } } })]])
     c.settle(150)
@@ -563,6 +564,207 @@ describe("room", function()
       assert(drawn > 20, tostring(drawn))
     end)
   end
+end)
+
+describe("a long answer", function()
+  for _, size in ipairs({ { 140, 30 }, { 70, 30 } }) do
+    it(("keeps Cinch near the draft at %dx%d when the newest header is above the window"):format(size[1], size[2]), function()
+      start(size)
+      c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", ("a short line\n"):rep(60))
+        require("straps.ui").progress(_G.s, { type = "thinking", turn = 1, max = 50 })
+        vim.cmd("normal! G")]])
+      c.settle(200)
+      local top, headers_seen = unpack(c.lua([[local seen = {}
+        for _, block in ipairs(_G.state.list_blocks(_G.s)) do if block.marker_lnum >= vim.fn.line("w0") then seen[#seen + 1] = block.kind end end
+        return { vim.fn.line("w0"), seen }]]))
+      assert(top > 10 and not vim.list_contains(headers_seen, "assistant"), vim.inspect(headers_seen))
+      settle()
+      local draft = c.lua([[return vim.fn.screenpos(0, _G.state.draft_row(_G.s) + 1, 1).row]])
+      for _ = 1, 20 do
+        assert.are.same({}, covered(200))
+        local cinch = assert(main())
+        assert.are.equal("think", cinch.name)
+        assert(draft - cinch.row <= 2 and cinch.row <= draft, cinch.row .. " " .. draft)
+      end
+      if size[1] == 140 then
+        c.lua([[_G.kids = {}
+          for i = 1, 2 do local kid = _G.state.new_session({}) vim.b[kid].straps_parent = _G.s _G.kids[i] = kid end]])
+        settle()
+        assert.are.same({}, covered(200))
+        local loops = vim.tbl_filter(function(sprite) return sprite.name == "child" end, c.lua([[return _G.critter.sprites()]]))
+        assert.are.equal(2, #loops)
+        for _, sprite in ipairs(loops) do assert.are.equal(draft, sprite.row) end
+      end
+      c.lua([[_G.use("a", "bash") _G.done("a", true)]])
+      c.settle(100)
+      step(200, 2)
+      assert.are.equal("shock", assert(main()).name)
+    end)
+  end
+end)
+
+describe("a chat longer than the window", function()
+  it("keeps Cinch at the open calls that are visible", function()
+    start({ 140, 24 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", "looking")
+      for i = 1, 24 do _G.use("a" .. i, "bash") end
+      vim.cmd("normal! G")]])
+    c.settle(300)
+    settle()
+    assert(c.lua([[local first
+      for _, block in ipairs(_G.state.list_blocks(_G.s)) do first = first or block.kind == "tool_use" and block.marker_lnum end
+      return first < vim.fn.line("w0")]]))
+    for _ = 1, 60 do
+      step(500)
+      assert.are.equal("work", (main() or {}).name)
+    end
+  end)
+  it("skips an open call whose row is full", function()
+    start({ 140, 40 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", "looking")
+      _G.state.append(_G.s, "tool_use", { id = "a", name = "bash" }, vim.json.encode({ command = ("x"):rep(300) }))
+      _G.use("b", "bash")]])
+    c.settle(300)
+    settle()
+    local row = assert(main()).row
+    for _ = 1, 20 do
+      step(300)
+      local cinch = main() or {}
+      assert.are.same({ "work", row }, { cinch.name, cinch.row })
+    end
+  end)
+  it("works on an open call when the chat has no line for your message", function()
+    start({ 140, 24 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", "looking")
+      for i = 1, 24 do _G.use("a" .. i, "bash") end
+      vim.api.nvim_buf_set_lines(_G.s, _G.state.draft_row(_G.s), -1, false, {})
+      vim.cmd("normal! G")]])
+    c.settle(300)
+    settle()
+    assert.is_nil(c.lua([[return _G.state.draft_row(_G.s)]]))
+    assert.are.equal("work", (main() or {}).name)
+  end)
+  it("hides Cinch when neither a header nor a line for your message is there", function()
+    start({ 140, 24 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", ("a short line\n"):rep(60))
+      vim.api.nvim_buf_set_lines(_G.s, _G.state.draft_row(_G.s), -1, false, {})
+      vim.cmd("normal! G")]])
+    c.settle(300)
+    settle()
+    assert.is_nil(main())
+  end)
+  it("hides Cinch in a narrow window instead of sending it far from the draft", function()
+    start({ 40, 24 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", (("w"):rep(38) .. "\n"):rep(10) .. "short\n" .. (("w"):rep(38) .. "\n"):rep(12) .. ("w"):rep(38))
+      require("straps.ui").progress(_G.s, { type = "thinking", turn = 1, max = 50 })
+      vim.cmd("normal! G")]])
+    c.settle(300)
+    settle()
+    local out = c.lua([[local headers = vim.tbl_filter(function(block) return block.kind == "assistant" end, _G.state.list_blocks(_G.s))
+      return { vim.fn.screenpos(0, headers[1].marker_lnum, 1).row, vim.fn.screenpos(0, vim.fn.search("^short$", "nw"), 1).row }]])
+    assert(out[1] == 0 and out[2] > 0, vim.inspect(out))
+    assert.is_nil(main())
+  end)
+  it("works beside the first line of a closed fold that holds the open call", function()
+    start({ 140, 40 })
+    c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", "looking") _G.use("a", "bash")]])
+    c.settle(200)
+    local first = c.lua([[local from, to
+      for _, block in ipairs(_G.state.list_blocks(_G.s)) do
+        if block.kind == "assistant" then from = block.marker_lnum + 1 elseif block.kind == "tool_use" then to = block.marker_lnum end
+      end
+      vim.wo.foldmethod = "manual" vim.cmd("normal! zE") vim.wo.foldtext = "'folded'"
+      vim.cmd(from .. "," .. to .. "fold")
+      assert(vim.fn.foldclosed(to) == from and from < to)
+      return from]])
+    settle()
+    local cinch = assert(main())
+    assert.are.same({ "work", c.lua([[return vim.fn.screenpos(0, ..., 1).row]], first) }, { cinch.name, cinch.row })
+  end)
+end)
+
+describe("the status text during a run", function()
+  for _, size in ipairs({ { 140, 40 }, { 100, 40 }, { 70, 30 } }) do
+    for _, stage in ipairs({ "message", "header", "words" }) do
+      it(("does not cover Cinch at %dx%d after the %s"):format(size[1], size[2], stage), function()
+        start(size)
+        c.lua([[local stage = ...
+          _G.busy = true
+          _G.say("user", "please look at this")
+          if stage ~= "message" then _G.say("assistant", stage == "words" and "some words" or "") end
+          require("straps.ui").progress(_G.s, { type = "thinking", turn = 1, max = 50 })]], stage)
+        assert(c.see("⏳ thinking"))
+        settle()
+        for _ = 1, 20 do
+          assert.are.same({}, covered(200))
+          assert.are.equal("think", (main() or {}).name)
+        end
+      end)
+    end
+  end
+  it("notices status text that grows without a change to the chat", function()
+    start({ 140, 40 })
+    c.lua([[_G.busy = true _G.say("user", "please look at this")
+      local progress = vim.api.nvim_create_namespace("straps_progress")
+      _G.status = function(width)
+        vim.api.nvim_buf_clear_namespace(_G.s, progress, 0, -1)
+        vim.api.nvim_buf_set_extmark(_G.s, progress, _G.state.transcript_end(_G.s) - 1, 0, { virt_text = { { ("s"):rep(width) } }, virt_text_pos = "eol" })
+      end
+      _G.view = require("straps_eyecandy.critter_view")
+      _G.finish = function()
+        local seen = _G.view.read(vim.api.nvim_get_current_win(), _G.s, _G.clock)
+        local row = seen.rows[_G.state.transcript_end(_G.s)]
+        return seen.ends[row]
+      end]])
+    c.settle(200)
+    assert.are.equal(12, c.lua([[_G.status(5) local before = _G.finish() _G.status(17) return _G.finish() - before]]))
+  end)
+  it("does not read the lines inside a closed fold", function()
+    start({ 140, 40 })
+    c.lua([[_G.say("user", "question") _G.use("a", "bash")
+      _G.state.append(_G.s, "tool_result", { id = "a" }, ("out\n"):rep(3000)) _G.say("assistant", "answer")]])
+    c.settle(300)
+    local out = c.lua([[local real, read = vim.api.nvim_buf_get_extmarks, 0
+      local lines, seen = vim.api.nvim_buf_line_count(_G.s), require("straps_eyecandy.critter_view")
+      vim.api.nvim_buf_get_extmarks = function(...) local marks = real(...) read = read + #marks return marks end
+      seen.forget()
+      local view = seen.read(vim.api.nvim_get_current_win(), _G.s, _G.clock)
+      vim.api.nvim_buf_get_extmarks = real
+      return { lines, view.bottom - view.top, read }]])
+    assert(out[1] > 3000 and out[2] > 2500, vim.inspect(out))
+    assert(out[3] < 200, vim.inspect(out))
+  end)
+  it("counts status text at a fixed column beside a header", function()
+    start({ 140, 40 })
+    c.lua([[_G.busy = true _G.say("user", "please look at this") _G.say("assistant", "")
+      require("straps.ui").progress(_G.s, { type = "thinking", turn = 1, max = 50 })]])
+    c.settle(200)
+    local row = row_of("⏳ thinking")
+    assert(c.screen()[row]:find("Cinch", 1, true), c.screen()[row])
+    local out = c.lua([[local row = ...
+      local seen = require("straps_eyecandy.critter_view")
+      seen.forget()
+      local finish, last = seen.read(vim.api.nvim_get_current_win(), _G.s, _G.clock).ends[row], 0
+      for col = 1, vim.o.columns do if vim.fn.screenstring(row, col):find("%S") then last = col end end
+      return { finish, last }]], row)
+    assert.are.equal(out[2], out[1])
+  end)
+  it("moves Cinch when text of another plugin appears at the end of its line", function()
+    start({ 140, 40 })
+    talk()
+    c.lua([[_G.critter.SLEEP_MS = 1e9]])
+    settle()
+    local row = assert(main()).row
+    c.lua([[local at = ...
+      for lnum = 1, vim.api.nvim_buf_line_count(0) do
+        if vim.fn.screenpos(0, lnum, 1).row == at then
+          vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace("other"), lnum - 1, 0, { virt_text = { { ("note "):rep(20) } }, virt_text_pos = "eol" })
+        end
+      end]], row)
+    settle()
+    assert.are.same({}, covered())
+    assert.are_not.equal(row, assert(main()).row)
+  end)
 end)
 
 describe("floating windows", function()
