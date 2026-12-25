@@ -2,12 +2,14 @@ local effects = require("straps_eyecandy.effects")
 local headers = require("straps_eyecandy.headers")
 local highlights = require("straps_eyecandy.highlights")
 local layout = require("straps_eyecandy.critter_view")
+local scenes = require("straps_eyecandy.critter_scenes")
+local draw_children = require("straps_eyecandy.critter_children")
 local session = require("straps_eyecandy.session")
 local M = { SLEEP_MS = 30000, SHOCK_MS = 1300, SEW_MS = 2200, SHRUG_MS = 1800, CHEER_MS = 1800, GROW_MS = 450, SPARK_MS = 160,
   ALERT_MS = 300, MOVE_MS = 33, CRAWL_MS = 70, WORK_MS = 180, SLEEP_TICK_MS = 700, SOONEST_MS = 16 }
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace("straps_eyecandy_critter")
-local COLUMNS_PER_SECOND, ROWS_PER_SECOND, STATUS_ROOM, LOOP_SPACING, MAIN_ROOM, LINES_UP = 70, 16, 9, 5, 10, 3
+local COLUMNS_PER_SECOND, ROWS_PER_SECOND, STATUS_ROOM, LINES_UP = 70, 16, 9, 3
 local CLICKS = { "<LeftMouse>", "<2-LeftMouse>" }
 local actors, memories, analyses, attached, clicks, placed = {}, {}, {}, {}, {}, {}
 local timer, home, alert_until, last_frame, home_buf
@@ -44,10 +46,10 @@ local function hide(actor)
   actor.row, actor.path, actor.spot, actor.spark, actor.name = nil, nil, nil, nil, nil
 end
 
-local function hide_all()
+local function hide_all(keep_children)
   for key, actor in pairs(actors) do
     hide(actor)
-    if actor.child then actors[key] = nil end
+    if actor.child and not keep_children then actors[key] = nil end
   end
 end
 
@@ -71,7 +73,7 @@ local function analysis(buf)
     local exchanges = effects.analyze(buf)
     hit = { tick = tick, exchange = exchanges[#exchanges], calls = {} }
     for id, lnum in pairs(hit.exchange and hit.exchange.open or {}) do
-      hit.calls[#hit.calls + 1] = { lnum = lnum, name = hit.exchange.calls[id] }
+      hit.calls[#hit.calls + 1] = { id = id, lnum = lnum, name = hit.exchange.calls[id] }
     end
     table.sort(hit.calls, function(a, b) return a.lnum < b.lnum end)
     analyses[buf] = hit
@@ -104,13 +106,15 @@ end
 local function remember(buf, exchange, running, asked, t)
   local memory = memories[buf]
   if not memory then
-    memory = { denied = {}, still = t }
+    memory = { denied = {}, still = t, scene = {} }
     memories[buf] = memory
   end
+  scenes.results(memory.scene, exchange, memory.newest, memory.done)
   react(memory, exchange, t)
   if running or asked then memory.still = nil else memory.still = memory.still or t end
   if running then memory.ran = true elseif memory.ran then
     memory.ran, memory.cheer = nil, vim.b[buf].straps_run_reason == "ok" and t + M.CHEER_MS or nil
+    scenes.finish(memory.scene, memory.cheer)
   end
   return memory
 end
@@ -161,7 +165,7 @@ local function calls_with_room(view, calls)
       local texts = working[highlights.family(call.name)] or waiting
       local width = widest(texts)
       local from = layout.free(view, lnum, width)
-      if from then list[#list + 1] = { lnum = lnum, name = call.name, texts = texts, width = width, from = from } end
+      if from then list[#list + 1] = { id = call.id, lnum = lnum, name = call.name, texts = texts, width = width, from = from } end
     end
     return list
   end)
@@ -174,7 +178,7 @@ local function work(view, calls, beat, t)
   local texts, width, from = call.texts, call.width, call.from
   local reserved = from + STATUS_ROOM + width <= view.right and STATUS_ROOM or 1
   if from + reserved + width - 1 > view.right then reserved = 0 end
-  return { name = "work", tool = call.name, lnum = call.lnum, x = from + reserved, text = texts[beat % #texts + 1] }
+  return { name = "work", id = call.id, tool = call.name, lnum = call.lnum, x = from + reserved, text = texts[beat % #texts + 1] }
 end
 
 local function header_line(view, exchange)
@@ -185,6 +189,7 @@ local function choose(view, found, t)
   local buf, exchange = view.buf, found.exchange
   local running, asked = session.running(buf), session.needs_permission(buf)
   local memory = remember(buf, exchange, running, asked, t)
+  scenes.update(memory.scene, running, asked, found.calls, t)
   local beat = math.floor(t / M.WORK_MS)
   if view.draft and not view.rows[view.draft] and view.bottom < view.draft then return peek(view, memory, asked, beat) end
   memory.hidden_from = view.blocks
@@ -241,7 +246,9 @@ local function moving_text(clock, climbing)
 end
 
 local function start_move(view, actor, spot, t)
-  if actor.top ~= view.top then
+  if spot.direct or spot.priority or spot.clickable or actor.spot and actor.spot.direct then
+    actor.path, actor.spark, actor.spot = nil, nil, nil
+  elseif actor.top ~= view.top then
     actor.path = nil
   elseif actor.spot and not actor.path and (actor.spot.lnum ~= spot.lnum or actor.spot.up ~= spot.up) then
     actor.path, actor.began = route(view, actor, spot, api.nvim_strwidth(spot.text)), t
@@ -290,53 +297,17 @@ local function place(view, actor, spot, group, t)
   placed[#placed + 1] = actor
 end
 
-local function children_of(buf, t)
-  local list = {}
-  for _, child in ipairs(require("straps.loop").running_sessions()) do
-    if vim.b[child].straps_parent == buf then
-      local actor = actors[child] or { child = child, born = t }
-      actors[child], actor.leaving = actor, nil
-      list[#list + 1] = child
-    end
-  end
-  for key, actor in pairs(actors) do
-    if actor.child and not vim.tbl_contains(list, key) then
-      actor.leaving = actor.leaving or t
-      if t - actor.leaving < M.GROW_MS and api.nvim_buf_is_valid(key) then
-        list[#list + 1] = key
-      else
-        hide(actor)
-        actors[key] = nil
-      end
-    end
-  end
-  table.sort(list)
-  return list
+local function draw_prop(view, main, spot, group)
+  local prop = actors.prop
+  if prop then erase(prop) end
+  if not (spot and spot.prop and main.mark and not main.path and not main.spark) then return end
+  local row, x, text = main.row + spot.prop.dy, main.col + spot.prop.dx, spot.prop.text
+  local width = api.nvim_strwidth(text)
+  if not view.ends[row] or x <= view.ends[row] or x < view.left or x + width - 1 > view.right or taken(prop, row, x, width) then return end
+  prop = prop or { name = "prop" }
+  actors.prop, prop.name = prop, "prop"
+  draw(prop, view, text, group, row, x)
 end
-
-local function loop_text(actor, i, t)
-  local grown = actor.leaving and 1 - (t - actor.leaving) / M.GROW_MS or (t - actor.born) / M.GROW_MS
-  if grown < 1 then return ({ "·", "(", "()" })[math.max(1, math.min(3, math.floor(grown * 3) + 1))] end
-  return math.floor(t / 260 + i) % 2 == 0 and "(•)" or "(∙)"
-end
-
-local function draw_children(view, header, spot, t)
-  local list = children_of(view.buf, t)
-  local from, to
-  if header then from, to = layout.free(view, header, 3) end
-  if from and spot and layout.row(view, spot) == view.rows[header] then from = from + layout.PACING + MAIN_ROOM end
-  for i, child in ipairs(list) do
-    local actor = actors[child]
-    local x = from and from + (i - 1) * LOOP_SPACING + math.floor(math.sin(t / 300 + i * 2) + 0.5)
-    if x and x <= to then
-      place(view, actor, { name = "child", lnum = header, x = x, text = loop_text(actor, i, t) }, highlights.lane(session.lane(child)), t)
-    else
-      hide(actor)
-    end
-  end
-  return #list > 0
-end
-
 local function shown()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if session.is(buf) and not vim.b[buf].straps_parent and api.nvim_win_get_config(win).relative == "" then return win, buf end
@@ -344,17 +315,24 @@ end
 
 function M.frame()
   local win, buf = shown()
+  local t = M.now()
+  if home and home_buf ~= buf and memories[home_buf] then
+    local old = memories[home_buf]
+    old.away, old.scene, old.cheer = t, {}, nil
+  end
   if not win then
     hide_all()
     home = nil
     return
   end
-  local t, found = M.now(), analysis(buf)
+  local found = analysis(buf)
   if home ~= win or home_buf ~= buf then
-    hide_all()
+    hide_all(home_buf == buf)
     pcall(api.nvim__ns_set, ns, { wins = { win } })
     local memory = memories[buf]
-    if memory then
+    if memory and memory.away then
+      if t - memory.away >= 5000 and not memory.ran and scenes.chance(3) then memory.scene.caught = t end
+      memory.away = nil
       react(memory, found.exchange, t, true)
       memory.ran = memory.ran and session.running(buf) or nil
     end
@@ -364,8 +342,12 @@ function M.frame()
   local main = actors.main
   local view = layout.read(win, buf, t, main.name == "sleep")
   local spot = choose(view, found, t)
-  if spot and layout.row(view, spot) then place(view, main, spot, highlights.gradient("Cinch", 1), t) else hide(main) end
-  local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t)
+  local group = highlights.gradient("Cinch", 1)
+  if spot then spot.priority = spot.name == "tug" or spot.name == "shock" or spot.name == "sew" or spot.name == "shrug" end
+  scenes.pose(memories[buf], view, spot, t, M.SLEEP_MS)
+  if spot and layout.row(view, spot) then place(view, main, spot, group, t) else hide(main) end
+  local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t, actors, place, hide, M.GROW_MS)
+  draw_prop(view, main, spot, group)
   if main.path or main.spark or spot and main.mark and main.x ~= spot.x then return M.MOVE_MS end
   if family or spot and spot.crawling then return M.CRAWL_MS end
   return (main.name == "sleep" or not spot) and M.SLEEP_TICK_MS or M.WORK_MS

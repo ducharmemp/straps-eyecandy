@@ -74,7 +74,7 @@ function M.analyze(buf)
           if result.name == name and result.state == "failed" then result.state = "sewn" end
         end
       end
-      current.results[#current.results + 1] = { name = name, state = state }
+      current.results[#current.results + 1] = { id = attrs.id, name = name, state = state }
     end
   end
   for _, exchange in ipairs(exchanges) do

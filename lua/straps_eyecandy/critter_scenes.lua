@@ -1,0 +1,191 @@
+local layout = require("straps_eyecandy.critter_view")
+local highlights = require("straps_eyecandy.highlights")
+local M = {}
+
+function M.chance(n) return math.random(n) == 1 end
+
+function M.results(s, exchange, newest, done)
+  if not exchange then return end
+  local results = exchange.results
+  if s.index ~= exchange.index then
+    s.index, s.seen, s.calls, s.edit = exchange.index, {}, {}, nil
+    done = newest and exchange.index > newest and 0 or #results
+    for i = 1, done do s.seen[results[i].id] = true end
+  end
+  for i = done + 1, #results do
+    local r = results[i]
+    if not s.seen[r.id] and r.state == "ok" and highlights.family(r.name) == "Edit" then s.edit = true end
+    s.seen[r.id] = true
+  end
+end
+
+function M.finish(s, cheer)
+  if cheer and M.chance(3) then
+    s.start, s.chase = cheer, s.edit
+    s.catch = s.chase and M.chance(3)
+  end
+  s.edit = nil
+end
+
+function M.update(s, running, asked, calls, t)
+  if running or asked then
+    if s.nest and not asked then s.scatter = t end
+    s.nest, s.cursor, s.start, s.caught, s.dream = nil, nil, nil, nil, nil
+  end
+  if asked then
+    s.scatter, s.toss, s.pace = nil, nil, nil
+    s.paused = s.paused or t
+    return
+  end
+  if s.paused then
+    local delay = t - s.paused
+    for _, call in pairs(s.calls or {}) do call.at = call.at + delay end
+    if s.pile then s.pile = s.pile + delay end
+    s.paused = nil
+  end
+  local open, continued = {}, false
+  if running then
+    for _, call in ipairs(calls) do
+      if s.calls[call.id] then continued = true end
+      open[call.id] = s.calls[call.id] or { at = t }
+    end
+  end
+  if next(open) and not continued then s.pile = nil end
+  s.calls = open
+  if next(open) then
+    s.toss, s.pace = nil, nil
+    if #calls >= 2 then s.pile = s.pile or t end
+  elseif s.pile then
+    s.pile, s.toss = nil, t
+  end
+  if not running or asked then s.pace = nil end
+end
+
+local function pose(view, spot, text, x)
+  local from, to = layout.free(view, spot.lnum, vim.api.nvim_strwidth(text), spot.up)
+  if from then
+    spot.text, spot.x = text, math.max(from, math.min(to, x or spot.x))
+  end
+end
+
+local function prop(spot, text, dx, dy)
+  spot.prop = { text = text, dx = dx, dy = dy or 0 }
+end
+
+local function celebrate(s, view, spot, age)
+  local from = layout.free(view, spot.lnum, 7, spot.up)
+  if not from then return end
+  local finish = spot.x
+  spot.direct, spot.crawling = true, true
+  if s.chase then
+    local step = math.floor(age / 300) + 1
+    local faces = { "⟦•╸•⟧", "⟦·╸·⟧", "⟦>╸<══⟧", "⟦°╹°⟧", "⟦•╺•⟧", "⟦>╺<⟧", s.catch and "⟦^╹^⟧✦" or "⟦°╹°⟧?" }
+    pose(view, spot, faces[step], finish - ({ 16, 14, 9, 6, 6, 11, 13 })[step])
+    if step < 7 then prop(spot, "✦", ({ 11, 9, 9, -4, -6, -3 })[step]) end
+  else
+    local distance = math.min(40, finish - from)
+    local progress = math.min(age / 450, 1, (1000 - age) / 550)
+    local offset = age < 1000 and -distance * progress or math.max(0, 5 - math.floor((age - 1000) / 180))
+    local face = age < 450 and "⟦•╺══•⟧" or age < 1000 and "⟦•══╸•⟧" or age < 1300 and "╴⟦>╻<⟧" or "⟦•╺•⟧"
+    pose(view, spot, face, finish + math.floor(offset))
+  end
+end
+
+local function cursor(s, view, spot, t)
+  local row, col = vim.fn.screenrow(), vim.fn.screencol()
+  local prev = s.cursor
+  local dx = col - spot.x - 2
+  local distance = math.abs(dx) + 4 * math.abs(row - layout.row(view, spot))
+  if not prev or prev.row ~= row or prev.col ~= col then
+    local side = dx < 0 and -1 or 1
+    local offset, face
+    if prev and prev.distance <= 10 and distance > prev.distance then
+      offset, face = side * 3, "⟦•╹•⟧╯"
+    elseif prev and distance <= 10 then
+      offset = distance <= 4 and -side * 5 or 0
+      face = side < 0 and "⟦•╺•⟧" or "⟦•╸•⟧"
+    end
+    s.cursor = { row = row, col = col, distance = distance, at = t, offset = offset, face = face }
+  end
+  local c = s.cursor
+  if c.face and t - c.at < 1100 then
+    pose(view, spot, c.face, spot.x + c.offset)
+    return true
+  end
+end
+
+local function idle(s, view, spot, t, age, sleep)
+  if s.caught and t - s.caught < 1400 then
+    local dt = t - s.caught
+    pose(view, spot, dt < 450 and "⟦^╹^⟧╯○" or dt < 900 and "⟦°╹°⟧!" or "⟦•╹•⟧")
+    if dt >= 450 and dt < 900 then prop(spot, "○", 7, 1) end
+  elseif s.start and t >= s.start and t - s.start < 2100 then
+    celebrate(s, view, spot, t - s.start)
+  elseif spot.name == "rest" and cursor(s, view, spot, t) then
+    return
+  elseif age >= sleep - 6000 then
+    if s.nest == nil then s.nest = M.chance(3) end
+    if s.nest then
+      local stage = math.min(4, math.floor((age - sleep + 6000) / 1400) + 1)
+      local bed = ({ "⟦•╸•⟧╯,", ",⟦•╸•⟧╯;", "(,⟦•╺•⟧;)", "(,⟦-╻-⟧ z;)" })[stage]
+      pose(view, spot, bed, spot.x - 2)
+    end
+    if age <= sleep then return end
+    local cycle = math.floor((age - sleep) / 14000)
+    if s.dream ~= cycle then s.dream, s.bad = cycle, M.chance(6) end
+    local frame = math.floor((age - sleep) % 14000 / 700)
+    if frame >= 2 and frame <= 10 then
+      prop(spot, ({ "(✓)", "(><>)", "((•))" })[math.floor((frame - 2) / 3) + 1], -7)
+    elseif s.bad and frame == 11 then
+      prop(spot, "(build ✗)", -11)
+    elseif s.bad and frame == 12 then
+      pose(view, spot, "⟦°╹°⟧!")
+    end
+  end
+end
+
+local function work(s, view, spot, t)
+  local call = s.calls[spot.id]
+  if s.pile then
+    local count = math.min(3, 1 + math.floor((t - s.pile) / 600))
+    pose(view, spot, ({ "⟦•╸•⟧▤", "▤⟦•╸•⟧▤", "▤▤⟦• •⟧▤▤" })[count])
+  elseif call and highlights.family(spot.tool) == "Run" and t - call.at >= 10000 then
+    if call.fish == nil then call.fish = M.chance(3) end
+    local age = t - call.at - 10000
+    if not call.fish or age % 9000 >= 4500 then return end
+    local catch = ({ ";", "}", "><>" })[math.floor(age / 9000) % 3 + 1]
+    pose(view, spot, age % 9000 < 3300 and "⟦•╸•⟧╱─┐" or "⟦^╹^⟧╯" .. catch)
+    if age % 9000 < 3300 then prop(spot, "│", 7, 1) end
+  end
+end
+
+function M.pose(memory, view, spot, t, sleep)
+  local s = memory.scene
+  if not spot or spot.clickable then return end
+  if spot.name == "think" then
+    if not s.pace then s.pace, s.slip = t, M.chance(4) end
+    local age = t - s.pace - 5000
+    if s.slip and age >= 0 and age < 1800 then
+      local step = math.floor(age / 300) + 1
+      local text = ({ "⟦°╹°⟧!", "╭⟦>╻<⟧", "╱⟦°╻°⟧", "╲⟦°╻°⟧", "╭⟦>╻<⟧", "⟦^╹^⟧╯" })[step]
+      if step > 1 and step < 6 and spot.up == 1 and layout.free(view, spot.lnum, 6) then spot.up = 0 end
+      spot.direct = true
+      pose(view, spot, text)
+    end
+  elseif spot.name == "work" then
+    work(s, view, spot, t)
+  elseif spot.name == "rest" or spot.name == "sleep" then
+    idle(s, view, spot, t, t - memory.still, sleep)
+  elseif spot.name ~= "cheer" then
+    s.toss, s.scatter = nil, nil
+    return
+  end
+  if s.scatter and t - s.scatter < 800 then
+    prop(spot, ", ; )", 7 + math.floor((t - s.scatter) / 120))
+  elseif s.toss and t - s.toss < 1000 then
+    spot.direct = true
+    prop(spot, "▤ ˙ ▤", 8 + math.floor((t - s.toss) / 160), t - s.toss < 500 and -1 or 0)
+  end
+end
+
+return M
