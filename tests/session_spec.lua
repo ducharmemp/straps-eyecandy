@@ -70,6 +70,17 @@ describe("headers", function()
     check(not result.renderer, "EyeCandy configured the renderer")
     check(result.unchanged, "setup changed the config")
   end)
+  it("rejects a core without set_provider", function()
+    c = H.child(false)
+    local err = c.lua([[
+      require("straps").setup({ session_dir = vim.fn.tempname(), terminal_status = false })
+      require("straps-render").setup()
+      require("straps.ui").set_provider = nil
+      local ok, err = pcall(require("straps_eyecandy").setup, {})
+      return ok and "accepted" or err
+    ]])
+    check(err:find("update straps.nvim for sign-in support", 1, true), err)
+  end)
   it("rejects a core without add_decorator before changing the config", function()
     c = H.child(false)
     local result = c.lua([[
@@ -547,6 +558,8 @@ describe("statusline", function()
     assert(text:find("Install straps-render.nvim", 1, true), text)
     text = health([[require("straps.ui").add_decorator = nil]])
     assert(text:find("Update straps.nvim for decorator support", 1, true), text)
+    text = health([[local ui = require("straps.ui") ui.add_decorator, ui.set_provider = function() end, nil]])
+    assert(text:find("Update straps.nvim for sign-in support", 1, true), text)
   end)
   it("a later setup turns every feature off", function()
     start()
@@ -864,7 +877,7 @@ describe("menu", function()
     c.input("i")
     assert(c.see("[Send Ctrl-S] [Menu F2]"))
   end)
-  for key, name in pairs({ s = "StrapsSend", c = "StrapsContinue", m = "StrapsModel", l = "StrapsLogin", a = "StrapsResume!",
+  for key, name in pairs({ s = "StrapsSend", c = "StrapsContinue", m = "StrapsModel", a = "StrapsResume!",
     h = "StrapsHome", t = "StrapsTour", b = "Straps", v = "StrapsTree", d = "StrapsAgents" }) do
     it(key .. " runs " .. name, function()
       start()

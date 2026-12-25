@@ -12,6 +12,10 @@ function M.check()
     health.error("Update straps.nvim for decorator support")
     return
   end
+  if not require("straps.ui").set_provider then
+    health.error("Update straps.nvim for sign-in support")
+    return
+  end
   if not ok or not renderer.ready or not renderer.ready() then
     health.error("Install straps-render.nvim and call require('straps-render').setup() before EyeCandy")
     return

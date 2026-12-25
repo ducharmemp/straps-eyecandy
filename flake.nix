@@ -89,7 +89,7 @@
           name = "straps-eyecandy-tests";
           src = self;
           nativeBuildInputs = [
-            pkgs.neovim pkgs.curl
+            pkgs.neovim pkgs.curl pkgs.git
             pkgs.luajitPackages.busted pkgs.luajitPackages.nlua
           ];
           dontBuild = true;
@@ -113,7 +113,7 @@
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = [
-            pkgs.neovim pkgs.curl
+            pkgs.neovim pkgs.curl pkgs.git
             pkgs.luajitPackages.busted pkgs.luajitPackages.nlua
           ];
           shellHook = ''

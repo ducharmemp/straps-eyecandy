@@ -19,7 +19,7 @@
 
 `nix develop --no-write-lock-file` gives a shell with the same tools and sets `STRAPS_ROOT` and `STRAPS_RENDER_ROOT` to the flake's pinned revisions when they are unset. `nix flake check --no-write-lock-file` runs every spec against those pinned revisions.
 
-Known issue: the flake's pinned Straps revision (`40d6c5aa`) has no decorator support. With the `nix develop` defaults, every spec except `tests/setup_spec.lua` fails in `setup()` with `straps_eyecandy: update straps.nvim for decorator support`. `nix flake check` runs the specs against the same revision, so it fails as well.
+Known issue: the flake's pinned Straps revision (`0704ecb5`) has no `straps.ui.set_provider`. With the `nix develop` defaults, every test that calls `setup()` fails with `straps_eyecandy: update straps.nvim for sign-in support`. `nix flake check` runs the specs against the same revision, so it fails as well.
 
 ## Documentation
 

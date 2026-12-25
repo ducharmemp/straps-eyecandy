@@ -54,7 +54,9 @@ function M.sections(buf)
   look[#look + 1] = { "a", "Open another chat", ":StrapsResume!", command("StrapsResume!") }
   look[#look + 1] = { "h", "Home", ":StrapsHome", command("StrapsHome") }
   change[#change + 1] = { "m", "Pick a model", ":StrapsModel", command("StrapsModel") }
-  change[#change + 1] = { "l", "Sign in", ":StrapsLogin", command("StrapsLogin") }
+  local pinned = here and vim.b[buf].straps_provider
+  change[#change + 1] = { "l", "Sign in", pinned and ":StrapsLogin" or "",
+    pinned and command("StrapsLogin") or require("straps_eyecandy.account").sign_in }
   local learn = { { "t", "Take the tour", ":StrapsTour", command("StrapsTour") } }
   look[#look + 1] = { "z", "Quit Neovim", ":qall", session.quit }
   if here then learn[#learn + 1] = { "g", "Every key and command", "g?", press("g?") } end

@@ -23,6 +23,7 @@ CONTENTS                                            *straps-eyecandy-contents*
   9. Agent dashboard ............................... |straps-eyecandy-agents|
   10. Cinch in the session ....................... |straps-eyecandy-critter|
   11. Home screen ................................... |straps-eyecandy-home|
+     Signing in ................................... |straps-eyecandy-sign-in|
   12. Compaction .............................. |straps-eyecandy-compaction|
   13. Colors ...................................... |straps-eyecandy-colors|
   14. Health check ................................ |straps-eyecandy-health|
@@ -42,6 +43,11 @@ call a session a "chat".
 straps-eyecandy makes no network requests of its own. The extension adds
 nothing to what Straps sends to your session's provider; it sends nothing
 itself and costs nothing on its own. |straps-privacy| lists what Straps sends.
+The home screen and the tour's last card call Straps' key functions to see
+whether a credential exists. That check sends nothing and shows no key.
+"Sign in" runs Straps' own login, or its model list request for llama.cpp.
+While the garden of `:StrapsEgg goose` is open, Straps' `context` tool names
+its window, `straps://garden`, as it names any other window.
 
 What the extension adds:
 
@@ -51,8 +57,8 @@ What the extension adds:
   Cinch needs your permission or an answer, with buttons for what you can do
   next. During a run they also show what Cinch is doing and for how long. A
   gauge shows how full Cinch's context is.
-- Menu: press <F2> or click `[Menu F2]`. Each action lists its Vim key or
-  command.
+- Menu: press <F2> or click `[Menu F2]`. Most actions list their Vim key
+  or command.
 - Colors: each speaker's header is a strap. A strap is a line of
   box-drawing characters whose color shifts from one hue to another along
   the line. File, command, web and subagent tools each have their own hue.
@@ -76,8 +82,8 @@ What the extension adds:
 
 Requirements:                                   *straps-eyecandy-requirements*
 - Neovim 0.12 or newer.
-- Straps with `straps.ui.add_decorator`, and `straps.ui.progress_info` for
-  the tree tab's timeline. The published `main` branch has both.
+- Straps with `straps.ui.add_decorator` and `straps.ui.set_provider`, and
+  `straps.ui.progress_info` for the tree tab's timeline.
 - straps-render.nvim with `ready()`, set up before straps-eyecandy. See
   |straps-render|.
 
@@ -95,8 +101,8 @@ OpenAI under your login. Enter the key with
     nix run github:ducharmemp/straps-suite#trynix
 <
 This repository's own `trynix` pins a Straps without
-`straps.ui.add_decorator` and stops at startup with "update straps.nvim for
-decorator support".
+`straps.ui.set_provider` and stops at startup with "update straps.nvim for
+sign-in support".
 Setup order: >lua
     require("straps").setup()
     require("straps-render").setup()
@@ -160,9 +166,9 @@ If render-markdown.nvim or another Markdown renderer is installed, remove
                                                   *straps-eyecandy-quickstart*
 Quick start ~
 Start Neovim without a file argument. The home screen opens. To give Cinch a
-model, choose "Sign in" or run |:StrapsLogin|, then choose "Start a new
-chat". Press <F2> at any time for the menu. |:StrapsHome| opens the home
-screen again.
+model, choose "Sign in" and a provider (|straps-eyecandy-sign-in|), then
+"Start a new chat". Press <F2> at any time for the menu. |:StrapsHome| opens
+the home screen again.
 
 ==============================================================================
 3. COMMANDS                                         *straps-eyecandy-commands*
@@ -177,12 +183,32 @@ screen again.
     Practice a chat without sending a message or running a command.
     Press i to type. Enter adds a line while you type. Press Esc to return
     to commands, then Enter to send the practice message. Follow the card
-    to find a reply and answer a permission request. Press Esc then q to
-    leave. In a chat, press F2 and choose Every key and command for help.
+    to find a reply and answer a permission request. For a shortcut with two
+    keys, press the second within 'timeoutlen' of the first, as in a chat;
+    the card says so when you do not. Press Esc then q to leave. On the last
+    card, b starts a chat and s signs in; the card names s while a credential
+    is missing or cannot be used. In a chat, press F2 and choose Every key
+    and command for help.
 
 :StrapsTree                                                      *:StrapsTree*
     Open the tree tab for the top-level session above the session in the
     current window. See |straps-eyecandy-tree|.
+
+:StrapsEgg goose
+    Run it in a chat. A goose walks on a copy of the file beside the chat,
+    and Cinch, in a straw hat, puts back what it steals. When the tab shows
+    no file, the goose walks on a random part of a random file that Git
+    tracks in the project. It picks only source code and Markdown, and skips
+    large and generated files and files that hold a private key. With no such
+    file, it walks on a page of its own. The top row names the file. The
+    file itself never changes. The garden opens in its own tab, needs
+    `animate` and at least 80 columns and 26 lines, and pauses while any chat
+    needs you: `gy` answers. When a question or a permission dialog opens
+    during play, keys other than Ctrl-C are ignored until you have pressed
+    none for 0.7 seconds, or for 5 seconds at most, so that a key meant for
+    the goose does not answer it.
+    <Tab> hides the to-do list and `q` leaves.
+    Inspired by "Untitled Goose Game" by House House. See |:StrapsEgg|.
 
 ==============================================================================
 4. OPTIONS                  *straps-eyecandy-options* *straps-eyecandy-config*
@@ -210,7 +236,8 @@ named straps-eyecandy-opt-{name}.
                   |straps-eyecandy-effects| (which also need `headers`),
                   the |:StrapsAgents| spinner, the slide of the context
                   gauge, the turning buckle and the buckle-up on the home
-                  screen, `critter`, `compaction` and `rope`. With it off,
+                  screen, `critter`, `compaction`, `rope` and
+                  `:StrapsEgg goose`. With it off,
                   the tree tab's timeline redraws on its half-second check
                   and when a run starts or ends, running rows in
                   |:StrapsAgents| show a still glyph, and the tabline
@@ -635,6 +662,52 @@ left:
     …       a message of yours with no reply
     ╌       a notice from Straps, such as a run you stopped
     none    anything else
+
+                                                    *straps-eyecandy-sign-in*
+Signing in ~
+The "Sign in" row shows whether the provider that a new chat uses has a
+credential:
+
+    needed to chat              no credential. The row comes first.
+    not working · :checkhealth straps
+                                the credential, the provider choice or the
+                                server address cannot be read or used. Run
+                                |:checkhealth| straps for the cause. The row
+                                comes first.
+    Anthropic · ready           a stored login or key, or a key from the
+                                environment. Neovim does not check it with the
+                                provider.
+    llama.cpp · no key needed   the server is not checked.
+    nothing                     you replaced a Straps function that sends
+                                requests, reads credentials or stores the
+                                provider choice, so the extension cannot tell.
+
+Choose the row, then pick a ChatGPT subscription, an Anthropic API key, an
+OpenAI API key or a llama.cpp server from the list. With
+`layers.openai = false` in Straps' `setup()`, the list has no ChatGPT or
+OpenAI entry. For the Codex login, run `:StrapsLogin openai codex`.
+
+After a login succeeds, new chats use that provider, as after a global
+|:StrapsProvider| pick. If you start a ChatGPT login and complete a later
+choice from the list first, the ChatGPT login is stored when it completes, but
+new chats keep the later choice. When `provider` is set in Straps'
+`setup()`, the change lasts until you quit Neovim. A cancelled or failed login
+changes nothing.
+
+Straps keeps one OpenAI credential. A ChatGPT login deletes a stored OpenAI
+API key, and a new OpenAI API key signs you out of ChatGPT and Codex.
+
+llama.cpp is optional; the other choices do not use it. To use it, start
+`llama-server` (|straps-llamacpp|), choose the llama.cpp entry and pick a
+model. The provider changes after the pick. If the server does not answer and
+`llamacpp_models` is empty, no model list opens and nothing changes.
+
+"Sign in" in the menu does the same, except in a chat that has its own
+provider: there it runs |:StrapsLogin| for that provider.
+
+The row changes when |StrapsCredentialsChanged| fires, when you return to the
+home screen's window, when Neovim regains focus, on |:StrapsHome|, and on
+|CursorHold|, which covers a |:StrapsProvider| pick.
 
 ==============================================================================
 12. COMPACTION                                    *straps-eyecandy-compaction*

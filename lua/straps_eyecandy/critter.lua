@@ -21,15 +21,7 @@ local working = {
 }
 working.Delete, working.Web = working.Edit, working.Read
 local waiting = { "⟦•╸•⟧…", "⟦•╸•⟧‥" }
-local acts = {
-  tug = { "⟦>╸<⟧╯", "⟦•╸•⟧╯", "⟦>╸<⟧╯", "⟦•╺•⟧?" },
-  shrug = { "╮⟦•╸•⟧╭", "╮⟦-╸-⟧╭" },
-  shock = { "⟦°╹°⟧!", "⟦>╻<⟧!" },
-  sew = { "⟦•╸•⟧╲", "⟦•╸•⟧╱", "⟦•╹•⟧─" },
-  cheer = { "⟦^╹^⟧╯", "⟦^╹^⟧╮" },
-  rest = { "⟦•╹•⟧", "⟦•╹•⟧", "⟦•╹•⟧", "⟦•╹•⟧", "⟦•╹•⟧", "⟦•╹•⟧", "⟦•╹•⟧", "⟦-╸-⟧" },
-  sleep = { "⟦-╻-⟧ z  ", "⟦-╻-⟧ zz ", "⟦-╻-⟧ zzz" },
-}
+local acts = require("straps_eyecandy.faces")
 local LEVEL, STRETCHED, SPARKS = "⟦•╸•⟧", "⟦•╸•══⟧", { "✦", "·" }
 
 function M.now()

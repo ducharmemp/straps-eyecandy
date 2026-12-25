@@ -3,6 +3,8 @@ vim.env.XDG_STATE_HOME = vim.fn.tempname()
 vim.env.XDG_DATA_HOME = vim.fn.tempname()
 for _, name in ipairs({ "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME" }) do vim.fn.mkdir(vim.env[name], "p") end
 
+for _, name in ipairs({ "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "LLAMACPP_API_KEY", "LLAMA_API_KEY" }) do vim.env[name] = nil end
+
 local here = debug.getinfo(1, "S").source:sub(2)
 local root = vim.fn.fnamemodify(here, ":p:h:h")
 local straps_root = vim.env.STRAPS_ROOT
@@ -25,7 +27,7 @@ package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;"
 local H = { root = root, straps_root = straps_root, render_root = render_root }
 
 local BOOT = [[
-  local opts = ...
+  local opts, real_provider = ...
   vim.o.termguicolors = true
   vim.o.mouse = "a"
   vim.o.swapfile = false
@@ -35,18 +37,18 @@ local BOOT = [[
   vim.cmd.runtime("plugin/straps.lua")
   vim.cmd.runtime("plugin/straps_eyecandy.lua")
   _G.sends, _G.holding = 0, {}
-  require("straps.registry").define({ name = "fn.provider", kind = "fn", source = [=[return function(req, ctx)
+  if not real_provider then require("straps.registry").define({ name = "fn.provider", kind = "fn", source = [=[return function(req, ctx)
     _G.sends = _G.sends + 1
     if _G.hold then ctx.await(function(done)
       _G.holding[#_G.holding + 1] = done
       ctx.on_cancel(function() done() end)
     end) end
     return { stop_reason = "end_turn", content = { { type = "text", text = "the stub reply" } } }
-  end]=] })
+  end]=] }) end
   require("straps_eyecandy").setup(opts)
 ]]
 
-function H.child(opts, size, args)
+function H.child(opts, size, args, real_provider)
   local child = {}
   local command = { vim.env.NVIM_PROG or vim.v.progpath, "--embed", "-u", "NONE", "-i", "NONE" }
   if vim.env.NVIM_PROG then command = vim.list_extend({ "env", "-u", "VIMRUNTIME" }, command) end
@@ -145,7 +147,7 @@ function H.child(opts, size, args)
   end
 
   child.lua([[for _, path in ipairs({ ... }) do vim.opt.rtp:prepend(path) end]], render_root, straps_root, root)
-  if opts ~= false then child.lua(BOOT, opts or {}) end
+  if opts ~= false then child.lua(BOOT, opts or {}, real_provider or false) end
   child.flush()
   return child
 end

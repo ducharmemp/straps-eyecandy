@@ -3,6 +3,7 @@ local api = vim.api
 local ns = api.nvim_create_namespace("straps_eyecandy_tour")
 local CARD = 58
 local active
+local SLOW = "Press the second key right after the first."
 
 local function path()
   return vim.fn.stdpath("state") .. "/straps-eyecandy.json"
@@ -55,7 +56,10 @@ local function show(tab)
   local lines, title
   if tab.step > #steps then
     title = "You did it"
-    lines = { tab.decision .. " Nothing ran.", "In a chat, press g then ? for the list of keys.", "Press q to leave. F2 then b starts a new chat." }
+    local account = require("straps_eyecandy.account")
+    lines = { tab.decision .. " Nothing ran.", "In a chat, press g then ? for the list of keys.", "",
+      account.needs_sign_in(account.status()) and "→ Press s to sign in, or q to leave."
+        or "→ Press b to start a new chat, or q to leave." }
   elseif tab.menu then
     title = "Practice menu · chat shortcuts"
     lines = { "Next message       ]]", "Previous message   [[", "Every key and command   g?", "→ Press Esc to close the menu." }
@@ -65,7 +69,7 @@ local function show(tab)
   else
     local step = steps[tab.step]
     title = ("%d of %d · %s"):format(tab.step, #steps, step[1])
-    lines = { step[2], step[3], "", step[4] }
+    lines = { step[2], step[3], tab.slow and SLOW or "", step[4] }
   end
   for i, text in ipairs(lines) do lines[i] = " " .. text end
   vim.bo[tab.card_buf].modifiable = true
@@ -73,16 +77,43 @@ local function show(tab)
   vim.bo[tab.card_buf].modifiable = false
   api.nvim_buf_clear_namespace(tab.card_buf, ns, 0, -1)
   local last = #lines - 1
-  if tab.step <= #steps then
-    api.nvim_buf_set_extmark(tab.card_buf, ns, last, 0, { end_col = #lines[#lines], hl_group = "StrapsEyecandyKey" })
-  end
+  api.nvim_buf_set_extmark(tab.card_buf, ns, last, 0, { end_col = #lines[#lines], hl_group = "StrapsEyecandyKey" })
   api.nvim_win_set_config(tab.card, { title = { { "━⟦ " .. title .. " ⟧", "StrapsEyecandyYou1" } } })
+end
+
+local function watch_first_key(tab)
+  for step, first in pairs({ [5] = "]", [6] = "g" }) do
+    if tab.step == step then
+      vim.keymap.set("n", first, function()
+        tab.slow = true
+        show(tab)
+      end, { buffer = tab.buf })
+    elseif tab.step == step + 1 then
+      vim.keymap.del("n", first, { buffer = tab.buf })
+    end
+  end
+end
+
+local function leave_for(tab, open)
+  finish(tab)
+  if api.nvim_win_is_valid(tab.origin) then api.nvim_set_current_win(tab.origin) end
+  open()
+end
+
+local function offer_next(tab)
+  for lhs, open in pairs({ b = require("straps_eyecandy.session").new_chat, s = require("straps_eyecandy.account").sign_in }) do
+    vim.keymap.set("n", lhs, function() leave_for(tab, open) end, { buffer = tab.buf, nowait = true })
+  end
 end
 
 local function advance(tab, from)
   if tab.done or tab.step ~= from then return end
-  tab.step = from + 1
-  if tab.step > #steps then record() end
+  tab.step, tab.slow = from + 1, false
+  watch_first_key(tab)
+  if tab.step > #steps then
+    offer_next(tab)
+    record()
+  end
   show(tab)
 end
 
@@ -96,8 +127,9 @@ function M.open()
     api.nvim_set_current_win(active.win)
     return
   end
+  local origin = api.nvim_get_current_win()
   vim.cmd("tabnew")
-  local tab = { step = 1, win = api.nvim_get_current_win(), buf = api.nvim_create_buf(false, true) }
+  local tab = { step = 1, origin = origin, win = api.nvim_get_current_win(), buf = api.nvim_create_buf(false, true) }
   local empty = api.nvim_get_current_buf()
   api.nvim_win_set_buf(tab.win, tab.buf)
   if api.nvim_buf_is_valid(empty) and api.nvim_buf_get_name(empty) == "" and empty ~= tab.buf then
@@ -157,15 +189,18 @@ function M.open()
   end
   map({ "n", "i" }, "<C-s>", send)
   map("n", "<CR>", send)
+  local function close_menu()
+    tab.menu = false
+    advance(tab, 4)
+  end
   map({ "n", "i" }, "<F2>", function()
+    if tab.menu then return close_menu() end
     if tab.step ~= 4 then return end
     tab.menu = true
     show(tab)
   end)
   map("n", "<Esc>", function()
-    if not tab.menu then return end
-    tab.menu = false
-    advance(tab, 4)
+    if tab.menu then close_menu() end
   end)
   map("n", "]]", function()
     if tab.step ~= 5 then return end
@@ -179,7 +214,10 @@ function M.open()
   end
   map("n", "y", function() decide("You approved the request.") end)
   map("n", "n", function() decide("You declined the request.") end)
-  map("n", "q", function() finish(tab) end)
+  map("n", "q", function()
+    if tab.menu then return close_menu() end
+    finish(tab)
+  end)
   show(tab)
 end
 

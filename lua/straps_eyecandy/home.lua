@@ -3,12 +3,15 @@ local session = require("straps_eyecandy.session")
 local config = require("straps_eyecandy.config")
 local buckle = require("straps_eyecandy.buckle")
 local rack = require("straps_eyecandy.rack")
+local account = require("straps_eyecandy.account")
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace("straps_eyecandy_home")
 local NAME = "straps://home"
 local piped = false
 local chosen = {}
+local shown = {}
+local pressed = {}
 
 local logo = {
   "███████╗████████╗██████╗  █████╗ ██████╗ ███████╗",
@@ -20,6 +23,7 @@ local logo = {
 }
 local BODY = 49
 local TITLE, TIME = 22, 10
+local RECENT = 5
 local LOGO_ROWS, LETTER_ROWS = 36, 26
 local tips = {
   "Press F2 to see everything you can do.",
@@ -32,6 +36,10 @@ local band_kinds = { "You", "Cinch", "Notice" }
 
 local function tour_done()
   return require("straps_eyecandy.tour").completed()
+end
+
+local function progress()
+  return { account = account.status(), toured = tour_done() }
 end
 
 local function bands(text, from)
@@ -54,8 +62,8 @@ local function sessions()
   local out = {}
   local ok, ui = pcall(require, "straps.ui")
   if not ok then return out end
-  for _, item in ipairs(require("straps.state").list_sessions()) do
-    if #out == 5 then break end
+  for _, item in ipairs(require("straps.state").list_sessions({ limit = RECENT })) do
+    if #out == RECENT then break end
     local title = vim.trim(ui.display_text(item.summary or item.name))
     title = vim.trim(require("straps_eyecandy.timeline").fit(title, TITLE))
     out[#out + 1] = { path = item.path, title = title, strap = rack.strap(item.path), when = ui._relative_time and ui._relative_time(item.mtime) or "" }
@@ -67,7 +75,19 @@ local function draw(buf, recent)
   local win = vim.fn.bufwinid(buf)
   if win == -1 then win = vim.fn.win_findbuf(buf)[1] end
   if not win then return end
-  local selected = chosen[buf] and chosen[buf](api.nvim_win_get_cursor(win)[1]) or "n"
+  local before, now = shown[buf], progress()
+  shown[buf] = now
+  local urgent = account.needs_sign_in(now.account)
+  local was_urgent = before and account.needs_sign_in(before.account)
+  local views = {}
+  for _, shown_in in ipairs(vim.fn.win_findbuf(buf)) do
+    local cursor = api.nvim_win_get_cursor(shown_in)
+    local key = urgent and "s" or "n"
+    if chosen[buf] then key = chosen[buf](cursor[1]) end
+    if key == "s" and was_urgent and not urgent then key = "n" end
+    if key == "n" and urgent and not was_urgent then key = "s" end
+    views[shown_in] = { key = key, cursor = cursor }
+  end
   local pad = (" "):rep(math.max(0, math.floor((api.nvim_win_get_width(win) - BODY) / 2)))
   local lines, marks, rows = {}, {}, {}
   local function line(text) lines[#lines + 1] = text == "" and "" or pad .. text end
@@ -109,13 +129,16 @@ local function draw(buf, recent)
   strap_at = #lines
   line("")
   heading("What would you like to do?")
+  local function sign_in_row() action("s", "Sign in", account.detail(now.account), account.sign_in) end
+  if urgent then sign_in_row() end
   action("n", "Start a new chat", "", start_chat)
   local latest = recent and recent[1]
   if latest then
     action("r", "Go back to your last chat", "", function() session.resume(latest.path) end)
   end
-  action("t", "Take the tour", tour_done() and "done" or "start here", function() vim.cmd("StrapsTour") end)
-  action("s", "Sign in", "first time only", function() vim.cmd("StrapsLogin") end)
+  action("t", "Take the tour", now.toured and "done" or urgent and "works without signing in" or "start here",
+    function() vim.cmd("StrapsTour") end)
+  if not urgent then sign_in_row() end
   action("q", "Quit Neovim", "", session.quit)
   if not recent then
     line("")
@@ -171,19 +194,19 @@ local function draw(buf, recent)
     local row = rows[api.nvim_win_get_cursor(0)[1]]
     if row then row.run() end
   end, { buffer = buf, nowait = true })
-  local pressed
   vim.keymap.set("n", "<LeftMouse>", function()
     local pos = vim.fn.getmousepos()
     local inside = vim.list_contains(vim.fn.win_findbuf(buf), pos.winid) and pos.column > #pad
-    pressed = inside and { win = pos.winid, line = pos.line } or nil
+    pressed[buf] = inside and { win = pos.winid, line = pos.line, key = rows[pos.line] and rows[pos.line].key } or nil
     return "<LeftMouse>"
   end, { buffer = buf, nowait = true, expr = true })
   vim.keymap.set("n", "<LeftRelease>", function()
     local pos = vim.fn.getmousepos()
-    local same = pressed and pos.winid == pressed.win and pos.line == pressed.line
+    local press = pressed[buf]
+    local same = press and pos.winid == press.win and pos.line == press.line
     local row = same and rows[pos.line]
-    pressed = nil
-    if not row then return end
+    pressed[buf] = nil
+    if not row or row.key ~= press.key then return end
     row.run()
     local opened = api.nvim_get_current_buf()
     if opened == buf then return end
@@ -210,18 +233,24 @@ local function draw(buf, recent)
   end, { buffer = buf, nowait = true })
   vim.keymap.set("n", "i", start_chat, { buffer = buf, nowait = true })
   vim.keymap.set("n", "<F2>", function() require("straps_eyecandy.menu").open() end, { buffer = buf, nowait = true })
-  for lnum, row in pairs(rows) do
-    if row.key == selected then api.nvim_win_set_cursor(win, { lnum, #pad + 3 }) end
+  local at = {}
+  for lnum, row in pairs(rows) do at[row.key] = lnum end
+  for shown_in, view in pairs(views) do
+    local lnum = view.key and at[view.key]
+    api.nvim_win_set_cursor(shown_in, lnum and { lnum, #pad + 3 } or { math.min(view.cursor[1], #lines), view.cursor[2] })
   end
 end
+
+function M.refresh() end
 
 function M.open()
   vim.cmd.stopinsert()
   for _, other in ipairs(api.nvim_list_bufs()) do
     if api.nvim_buf_get_name(other) == NAME then
-      local shown = vim.fn.win_findbuf(other)[1]
-      if shown then
-        api.nvim_set_current_win(shown)
+      local open_in = vim.fn.win_findbuf(other)[1]
+      if open_in then
+        api.nvim_set_current_win(open_in)
+        M.refresh()
         if M.recolor and vim.b[other].straps_eyecandy_drawn ~= vim.b[other].changedtick then M.recolor() end
         return other
       end
@@ -262,10 +291,17 @@ function M.open()
     end)
   end
   M.recolor = recolor
+  M.refresh = function()
+    vim.schedule(function()
+      if api.nvim_buf_is_valid(buf) and not vim.deep_equal(shown[buf], progress()) then draw(buf, recent) end
+    end)
+  end
+  api.nvim_create_autocmd({ "WinEnter", "CursorHold" }, { group = group, buffer = buf, callback = function() M.refresh() end })
+  api.nvim_create_autocmd("FocusGained", { group = group, callback = function() M.refresh() end })
   api.nvim_create_autocmd("ColorScheme", { group = group, callback = recolor })
   api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "termguicolors", "background" }, callback = recolor })
   api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, callback = function()
-    chosen[buf] = nil
+    chosen[buf], shown[buf], pressed[buf] = nil, nil, nil
     if M.recolor == recolor then M.recolor = nil end
     vim.schedule(function() pcall(api.nvim_del_augroup_by_id, group) end)
   end })

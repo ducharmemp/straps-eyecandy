@@ -10,7 +10,7 @@ Cinch is the name Straps gives the agent, and the screens call a Straps session 
 
 - **Home screen:** opens when Neovim starts without a file. Start a session, return to one, sign in or take the tour. In a Neovim window with at least 36 rows and with `termguicolors` on, the logo is a turning 3D buckle. The last character of each recent chat's strap shows how the chat ended; `:help straps-eyecandy-home` lists the characters.
 - **Statusline buttons:** show whether you are typing, Cinch is working, or Cinch needs your permission or an answer, with buttons for what you can do next. During a run, they also show what Cinch is doing and for how long.
-- **Menu:** press F2 or click `[Menu F2]`. Each action lists its Vim key or command.
+- **Menu:** press F2 or click `[Menu F2]`. Most actions list their Vim key or command.
 - **Colors:** each speaker's header is a strap. A strap is a line of box-drawing characters whose color shifts from one hue to another along the line. File, command, web and subagent tools each have their own hue, all taken from your colorscheme.
 - **Tour:** `:StrapsTour` walks you through a practice chat. Type a message, find a reply and answer a permission request. The tour sends nothing and runs no commands. In a chat, press F2 and choose **Every key and command** to look up shortcuts.
 - **Tree tab:** `:StrapsTree` opens a tab with a session, its live subagents in their own panes, and a timeline of what each one did and when.
@@ -22,7 +22,7 @@ straps-eyecandy makes no network requests of its own. The extension adds nothing
 
 ## Requirements
 
-Neovim 0.12 or newer, Straps, and [straps-render.nvim](https://github.com/ducharmemp/straps-render.nvim) set up before this extension.
+Neovim 0.12 or newer, a Straps version with `straps.ui.set_provider`, and [straps-render.nvim](https://github.com/ducharmemp/straps-render.nvim) set up before this extension.
 
 ## Install
 
@@ -32,7 +32,7 @@ Try it with the suite's `trynix`, a flake package that starts Neovim with straps
 
 ## Quick start
 
-Start Neovim without a file. The home screen opens. Choose "Sign in" to give Cinch a model, then "Start a new chat". Press F2 at any time for the menu.
+Start Neovim without a file. The home screen opens. Choose "Sign in" and a provider to give Cinch a model, then "Start a new chat". Press F2 at any time for the menu.
 
 ## Standalone install
 
