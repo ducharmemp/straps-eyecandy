@@ -12,7 +12,7 @@ Cinch is the name Straps gives the agent, and the screens call a Straps session 
 - **Statusline buttons:** show whether you are typing, Cinch is working, or Cinch needs your permission or an answer, with buttons for what you can do next. During a run, they also show what Cinch is doing and for how long.
 - **Menu:** press F2 or click `[Menu F2]`. Each action lists its Vim key or command.
 - **Colors:** each speaker's header is a strap. A strap is a line of box-drawing characters whose color shifts from one hue to another along the line. File, command, web and subagent tools each have their own hue, all taken from your colorscheme.
-- **Tour:** `:StrapsTour` teaches seven actions in a practice buffer and sends nothing.
+- **Tour:** `:StrapsTour` walks you through a practice chat. Type a message, find a reply and answer a permission request. The tour sends nothing and runs no commands. In a chat, press F2 and choose **Every key and command** to look up shortcuts.
 - **Tree tab:** `:StrapsTree` opens a tab with a session, its live subagents in their own panes, and a timeline of what each one did and when.
 - **Tabline:** the row of tabs at the top of the screen shows every top-level session with its state.
 - **Agent dashboard:** `:StrapsAgents` draws its rows with the same straps as a session.

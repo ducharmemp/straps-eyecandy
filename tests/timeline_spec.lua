@@ -586,6 +586,22 @@ describe("timeline runs", function()
   before_each(setup)
   after_each(function() c.stop() end)
 
+  it("names each way a run ends in the state", function()
+    local out = c.lua([[
+      local timeline = require("straps_eyecandy.timeline")
+      local out = {}
+      for i, reason in ipairs({ "ok", "cancelled", "error", "max_turns", "stalled", "blank", "truncated", "refused" }) do
+        _G.ev(i * 10000, "start")
+        _G.ev(i * 10000 + 3000, "done", { reason = reason })
+        timeline.run_ended(_G.s, reason)
+        out[reason] = timeline.state(_G.s)
+      end
+      return out
+    ]])
+    assert.are.same({ ok = "done 3s", cancelled = "stopped 3s", error = "error 3s", max_turns = "turn limit 3s", stalled = "stalled 3s",
+      blank = "blank 3s", truncated = "cut off 3s", refused = "refused 3s" }, out)
+  end)
+
   it("shows an error, not the previous run, when a run ended without done", function()
     local state = c.lua([[
       _G.ev(0, "start")

@@ -409,7 +409,8 @@ function M.cells(buf, from, to, width, lane)
   return out
 end
 
-M.REASONS = { ok = "done", cancelled = "stopped", error = "error", max_turns = "turn limit", stalled = "stalled", blank = "blank" }
+M.REASONS = { ok = "done", cancelled = "stopped", error = "error", max_turns = "turn limit", stalled = "stalled", blank = "blank",
+  truncated = "cut off", refused = "refused" }
 
 local function seconds(ms)
   ms = math.max(0, ms or 0) / 1000

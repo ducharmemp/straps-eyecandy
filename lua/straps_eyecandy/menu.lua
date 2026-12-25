@@ -58,10 +58,12 @@ function M.sections(buf)
   local learn = { { "t", "Take the tour", ":StrapsTour", command("StrapsTour") } }
   look[#look + 1] = { "z", "Quit Neovim", ":qall", session.quit }
   if here then learn[#learn + 1] = { "g", "Every key and command", "g?", press("g?") } end
-  return {
+  local sections = {
     { "Talk", "StrapsEyecandyMenuTalk", talk }, { "Look around", "StrapsEyecandyMenuLook", look },
-    { "Change", "StrapsEyecandyMenuChange", change }, { "Learn", "StrapsEyecandyMenuLearn", learn },
+    { "Change", "StrapsEyecandyMenuChange", change },
   }
+  table.insert(sections, here and 2 or 4, { "Learn", "StrapsEyecandyMenuLearn", learn })
+  return sections
 end
 
 function M.open()

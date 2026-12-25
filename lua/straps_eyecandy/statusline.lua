@@ -42,8 +42,8 @@ local function label(text, group)
   return { text = "⟦ " .. text .. " ⟧", group = "StrapsEyecandy" .. group, rank = 1, gap = 1 }
 end
 
-local function sentence(text)
-  return { text = text, group = "StrapsEyecandyText", rank = 5, gap = 1 }
+local function sentence(text, rank)
+  return { text = text, group = "StrapsEyecandyText", rank = rank or 5, gap = 1 }
 end
 
 local function strap_mark()
@@ -78,8 +78,11 @@ local function left_parts(buf, focused)
     parts[#parts + 1] = menu_button()
     return parts
   end
-  if typing then return { label("TYPING", "Typing"), button("send", "Send" .. send_key, 2), menu_button() } end
-  return { label("COMMANDS", "Commands"), button("send", "Send Enter", 2), menu_button(), sentence("press i to type") }
+  if typing then
+    return { label("TYPING", "Typing"), button("send", "Send" .. send_key, 2), menu_button(), sentence("Esc for commands") }
+  end
+  return { label("COMMANDS", "Commands"), button("send", "Send Enter", 2), menu_button(), sentence("press i to type"),
+    sentence("g? for keys", 7) }
 end
 
 local function progress_parts(buf)

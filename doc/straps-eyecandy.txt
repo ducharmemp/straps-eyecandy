@@ -174,7 +174,11 @@ screen again.
     Open the menu.
 
 :StrapsTour                                                      *:StrapsTour*
-    Learn the basics in a practice buffer. Sends nothing.
+    Practice a chat without sending a message or running a command.
+    Press i to type. Enter adds a line while you type. Press Esc to return
+    to commands, then Enter to send the practice message. Follow the card
+    to find a reply and answer a permission request. Press Esc then q to
+    leave. In a chat, press F2 and choose Every key and command for help.
 
 :StrapsTree                                                      *:StrapsTree*
     Open the tree tab for the top-level session above the session in the

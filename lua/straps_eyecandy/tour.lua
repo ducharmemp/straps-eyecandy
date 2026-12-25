@@ -23,14 +23,13 @@ local function record()
 end
 
 local steps = {
-  { "Start typing", "Neovim has two modes. In one, keys are commands.", "In the other, keys type letters.", "→ Press i to start typing." },
-  { "Stop typing", "Now keys type letters. Try a word.", "When you finish, go back to commands.", "→ Press Esc to stop typing." },
-  { "Send a message", "In a real chat, this sends your words to Cinch.", "Here, nothing is sent.", "→ Press Ctrl-S." },
-  { "Open the menu", "Forgot a key? The menu lists everything.", "In a real chat, you can click it too.", "→ Press F2." },
-  { "Jump between messages", "Long chats are easy to move through.", "]] goes forward and [[ goes back.", "→ Press Esc, then ] twice." },
-  { "See a request", "Cinch asks before it changes things.",
-    "  ⟦ NEEDS YOU ⟧ shows at the bottom. You can click it.", "→ Press Esc, then g, then y." },
-  { "Answer a request", "Cinch wants to run:  make test", "y means yes. n means no.", "→ Press y or n. This one is only practice." },
+  { "Start typing", "COMMANDS · Keys tell Vim what to do.", "Practice here. Nothing goes to Cinch.", "→ Press i to start typing." },
+  { "Write a message", "TYPING · Type a question about your tests.", "Enter adds a new line. Esc keeps your draft.", "→ Press Esc to return to commands." },
+  { "Send a message", "COMMANDS · Press i to resume typing.", "Ctrl-S sends in either mode.", "→ Press Enter to send your practice message." },
+  { "Find shortcuts", "Cinch replied below your message.", "In a chat, the menu lists actions and their keys.", "→ Press F2 to open the practice menu." },
+  { "Jump between messages", "The cursor marks your message. Find the reply.", "]] goes forward and [[ goes back.", "→ Press ] twice." },
+  { "Review a request", "NEEDS YOU · Cinch wants permission to run a command.", "Review the command before you decide.", "→ Press g, then y to see the request." },
+  { "Answer a request", "Cinch wants to run: make test", "Practice only. Neither choice runs the command.", "→ Press y to allow or n to decline." },
 }
 
 local function finish(tab)
@@ -56,7 +55,13 @@ local function show(tab)
   local lines, title
   if tab.step > #steps then
     title = "You did it"
-    lines = { "You know everything you need to start.", "", "Press q to leave. Press F2 any time for the menu." }
+    lines = { tab.decision .. " Nothing ran.", "In a chat, press g then ? for the list of keys.", "Press q to leave. F2 then b starts a new chat." }
+  elseif tab.menu then
+    title = "Practice menu · chat shortcuts"
+    lines = { "Next message       ]]", "Previous message   [[", "Every key and command   g?", "→ Press Esc to close the menu." }
+  elseif tab.typing and tab.step == 3 then
+    title = "3 of 7 · Send a message"
+    lines = { "TYPING · Enter adds a new line.", "Esc returns to commands.", "", "→ Hold Ctrl and press S to send." }
   else
     local step = steps[tab.step]
     title = ("%d of %d · %s"):format(tab.step, #steps, step[1])
@@ -107,7 +112,8 @@ function M.open()
   for name, value in pairs({ number = false, relativenumber = false, signcolumn = "no", fillchars = "eob: ", statusline = " practice " }) do
     vim.wo[tab.win][0][name] = value
   end
-  api.nvim_win_set_cursor(tab.win, { #lines, 0 })
+  tab.draft = #lines
+  api.nvim_win_set_cursor(tab.win, { tab.draft, 0 })
   tab.card_buf = api.nvim_create_buf(false, true)
   vim.bo[tab.card_buf].bufhidden = "wipe"
   tab.card = api.nvim_open_win(tab.card_buf, false, {
@@ -119,8 +125,14 @@ function M.open()
   local function on(event, fn)
     api.nvim_create_autocmd(event, { group = tab.group, buffer = tab.buf, callback = fn })
   end
-  on("InsertEnter", function() advance(tab, 1) end)
-  on("InsertLeave", function() advance(tab, 2) end)
+  on("InsertEnter", function()
+    tab.typing = true
+    if tab.step == 3 then show(tab) else advance(tab, 1) end
+  end)
+  on("InsertLeave", function()
+    tab.typing = false
+    if tab.step == 3 then show(tab) else advance(tab, 2) end
+  end)
   on("BufWinLeave", function() vim.schedule(function() finish(tab) end) end)
   api.nvim_create_autocmd("WinClosed", { group = tab.group, pattern = tostring(tab.win), callback = function()
     vim.schedule(function() if not tab.done then finish(tab) end end)
@@ -128,18 +140,45 @@ function M.open()
   local function map(modes, lhs, fn)
     vim.keymap.set(modes, lhs, fn, { buffer = tab.buf, nowait = true })
   end
-  map({ "n", "i" }, "<C-s>", function()
+  vim.keymap.set("i", "<BS>", function()
+    local pos = api.nvim_win_get_cursor(tab.win)
+    if pos[1] == tab.draft and pos[2] == 0 then return "" end
+    return "<BS>"
+  end, { buffer = tab.buf, expr = true })
+  local function send()
+    if tab.step ~= 3 then return end
     vim.cmd.stopinsert()
+    api.nvim_buf_set_lines(tab.buf, tab.draft - 1, tab.draft - 1, false, { "⟦ you ⟧" })
+    tab.reply = api.nvim_buf_line_count(tab.buf) + 1
+    api.nvim_buf_set_lines(tab.buf, -1, -1, false, { "⟦ Cinch ⟧", "May I run the tests?" })
+    api.nvim_win_set_cursor(tab.win, { tab.draft, 0 })
+    vim.bo[tab.buf].modifiable = false
     advance(tab, 3)
-  end)
+  end
+  map({ "n", "i" }, "<C-s>", send)
+  map("n", "<CR>", send)
   map({ "n", "i" }, "<F2>", function()
-    vim.cmd.stopinsert()
+    if tab.step ~= 4 then return end
+    tab.menu = true
+    show(tab)
+  end)
+  map("n", "<Esc>", function()
+    if not tab.menu then return end
+    tab.menu = false
     advance(tab, 4)
   end)
-  map("n", "]]", function() advance(tab, 5) end)
+  map("n", "]]", function()
+    if tab.step ~= 5 then return end
+    api.nvim_win_set_cursor(tab.win, { tab.reply, 0 })
+    advance(tab, 5)
+  end)
   map("n", "gy", function() advance(tab, 6) end)
-  map("n", "y", function() advance(tab, 7) end)
-  map("n", "n", function() advance(tab, 7) end)
+  local function decide(answer)
+    tab.decision = answer
+    advance(tab, 7)
+  end
+  map("n", "y", function() decide("You approved the request.") end)
+  map("n", "n", function() decide("You declined the request.") end)
   map("n", "q", function() finish(tab) end)
   show(tab)
 end
