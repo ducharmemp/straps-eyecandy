@@ -216,6 +216,33 @@ describe("the buckle on the home screen", function()
     assert(c.see("Tip:"))
     assert(metal() > 5)
   end)
+  it("skips subagents before choosing the five recent chats and the resume target", function()
+    c = H.child({ home = false }, { 120, 38 })
+    c.lua([[local dir = require("straps").config.session_dir
+      vim.fn.mkdir(dir, "p")
+      local function save(i, system, title)
+        local path = dir .. "/chat" .. i .. ".straps"
+        vim.fn.writefile({ "%%[straps:system]%%", i == 5 and "# You are a subagent" or "", system, "%%[straps:user]%%", title }, path)
+        vim.uv.fs_utime(path, i * 1000, i * 1000)
+        return path
+      end
+      for i = 1, 4 do save(i, "ordinary", "chat " .. i) end
+      save(5, "The user forked this session by hand with :StrapsFork. No agent is waiting", "manual fork")
+      save(6, "# You are a subagent", "spawned task")
+      save(7, "The source session is your parent: it created this fork with the fork tool", "forked task")
+      local live = vim.fn.bufadd(save(8, "custom", "live task"))
+      vim.fn.bufload(live)
+      vim.b[live].straps_parent = 1
+      require("straps_eyecandy.home").open()]])
+    assert(c.see("Recent chats"))
+    assert.is_nil(c.find("spawned task"))
+    assert.is_nil(c.find("forked task"))
+    assert.is_nil(c.find("live task"))
+    assert(c.see("chat 1"))
+    c.input("r")
+    c.settle(200)
+    assert.are.equal("chat5.straps", c.lua([[return vim.fn.expand("%:t")]]))
+  end)
   it("reads only the five most recent chats", function()
     c = H.child({ home = false }, { 120, 38 })
     c.lua([[local dir = require("straps").config.session_dir

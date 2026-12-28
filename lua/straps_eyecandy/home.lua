@@ -38,8 +38,55 @@ local function tour_done()
   return require("straps_eyecandy.tour").completed()
 end
 
+local actions, registered, revision = {}, {}, 0
+local announced = false
+
+local function ready()
+  if announced then return end
+  announced = true
+  api.nvim_exec_autocmds("User", { pattern = "StrapsHomeReady", modeline = false })
+end
+
+local function single_line(value)
+  return type(value) == "string" and not value:find("%c")
+end
+
+function M.register(spec)
+  assert(type(spec) == "table", "straps-eyecandy: expected a Home action")
+  local key, text, run, detail = spec.key, spec.text, spec.run, spec.detail
+  assert(type(key) == "string" and key:match("^[a-zA-Z]$"), "straps-eyecandy: expected one letter")
+  assert(not key:match("[inrstq]") and not registered[key], "straps-eyecandy: Home key in use: " .. key)
+  assert(single_line(text) and text:find("%S"), "straps-eyecandy: expected a single-line Home label")
+  assert(type(run) == "function", "straps-eyecandy: expected a Home callback")
+  assert(detail == nil or single_line(detail) or type(detail) == "function", "straps-eyecandy: invalid Home detail")
+  local item = { key = key, text = text, detail = detail or "" }
+  item.run = function() if registered[key] == item then run() end end
+  registered[key] = item
+  actions[#actions + 1] = item
+  revision = revision + 1
+  M.refresh()
+  return function()
+    if registered[key] ~= item then return end
+    registered[key] = nil
+    for i, entry in ipairs(actions) do
+      if entry == item then table.remove(actions, i) break end
+    end
+    revision = revision + 1
+    M.refresh()
+  end
+end
+
 local function progress()
-  return { account = account.status(), toured = tour_done() }
+  local details = {}
+  for _, item in ipairs(actions) do
+    local value = item.detail
+    if type(value) == "function" then
+      local ok, result = pcall(value)
+      value = ok and single_line(result) and result or ""
+    end
+    details[item.key] = value
+  end
+  return { account = account.status(), toured = tour_done(), revision = revision, details = details }
 end
 
 local function bands(text, from)
@@ -58,12 +105,48 @@ local function bands(text, from)
   return out
 end
 
+local function subagent(path)
+  local buf = vim.fn.bufnr(path)
+  if buf > 0 and vim.b[buf].straps_parent then return true end
+  local file = io.open(path, "r")
+  if not file then return false end
+  local child = false
+  local marker = require("straps.state").match_marker
+  for line in file:lines() do
+    local kind = marker(line)
+    if kind and kind ~= "system" then break end
+    if line == "# You are a subagent" or vim.startswith(line, "The source session is your parent: it created this fork") then
+      child = true
+    elseif vim.startswith(line, "The user forked this session by hand with :StrapsFork") then
+      child = false
+    end
+  end
+  file:close()
+  return child
+end
+
+local function recent_chats()
+  local state = require("straps.state")
+  local chats, seen = {}, {}
+  local limit = RECENT
+  while #chats < RECENT do
+    local batch = state.list_sessions({ limit = limit, exclude = seen })
+    for _, item in ipairs(batch) do
+      seen[item.path] = true
+      if not subagent(item.path) then chats[#chats + 1] = item end
+      if #chats == RECENT then return chats end
+    end
+    if #batch < limit then break end
+    limit = limit * 2
+  end
+  return chats
+end
+
 local function sessions()
   local out = {}
   local ok, ui = pcall(require, "straps.ui")
   if not ok then return out end
-  for _, item in ipairs(require("straps.state").list_sessions({ limit = RECENT })) do
-    if #out == RECENT then break end
+  for _, item in ipairs(recent_chats()) do
     local title = vim.trim(ui.display_text(item.summary or item.name))
     title = vim.trim(require("straps_eyecandy.timeline").fit(title, TITLE))
     out[#out + 1] = { path = item.path, title = title, strap = rack.strap(item.path), when = ui._relative_time and ui._relative_time(item.mtime) or "" }
@@ -71,11 +154,11 @@ local function sessions()
   return out
 end
 
-local function draw(buf, recent)
+local function draw(buf, recent, snapshot)
   local win = vim.fn.bufwinid(buf)
   if win == -1 then win = vim.fn.win_findbuf(buf)[1] end
   if not win then return end
-  local before, now = shown[buf], progress()
+  local before, now = shown[buf], snapshot or progress()
   shown[buf] = now
   local urgent = account.needs_sign_in(now.account)
   local was_urgent = before and account.needs_sign_in(before.account)
@@ -83,7 +166,11 @@ local function draw(buf, recent)
   for _, shown_in in ipairs(vim.fn.win_findbuf(buf)) do
     local cursor = api.nvim_win_get_cursor(shown_in)
     local key = urgent and "s" or "n"
-    if chosen[buf] then key = chosen[buf](cursor[1]) end
+    if chosen[buf] then
+      local row = chosen[buf](cursor[1])
+      key = row and row.key
+      if row and row.item and registered[key] ~= row.item then key = "n" end
+    end
     if key == "s" and was_urgent and not urgent then key = "n" end
     if key == "n" and urgent and not was_urgent then key = "s" end
     views[shown_in] = { key = key, cursor = cursor }
@@ -95,13 +182,13 @@ local function draw(buf, recent)
     line(text)
     for _, band in ipairs(bands(text, #pad)) do marks[#marks + 1] = { #lines - 1, unpack(band) } end
   end
-  local function action(key, text, detail, run)
+  local function action(key, text, detail, run, item)
     local left = ("   %s   %s"):format(key, text)
     local gap = math.max(1, BODY - vim.fn.strdisplaywidth(left) - vim.fn.strdisplaywidth(detail))
     line(left .. (" "):rep(gap) .. detail)
     marks[#marks + 1] = { #lines - 1, #pad + 3, #pad + 3 + #key, "StrapsEyecandyKey" }
     if detail ~= "" then marks[#marks + 1] = { #lines - 1, #lines[#lines] - #detail, #lines[#lines], "StrapsEyecandyMuted" } end
-    rows[#lines] = { key = key, run = run }
+    rows[#lines] = { key = key, run = run, item = item }
   end
   local function heading(text)
     line(text)
@@ -139,6 +226,7 @@ local function draw(buf, recent)
   action("t", "Take the tour", now.toured and "done" or urgent and "works without signing in" or "start here",
     function() vim.cmd("StrapsTour") end)
   if not urgent then sign_in_row() end
+  for _, item in ipairs(actions) do action(item.key, item.text, now.details[item.key] or "", item.run, item) end
   action("q", "Quit Neovim", "", session.quit)
   if not recent then
     line("")
@@ -189,7 +277,7 @@ local function draw(buf, recent)
     used[row.key] = true
   end
   vim.b[buf].straps_eyecandy_keys = used
-  chosen[buf] = function(lnum) return rows[lnum] and rows[lnum].key end
+  chosen[buf] = function(lnum) return rows[lnum] end
   vim.keymap.set("n", "<CR>", function()
     local row = rows[api.nvim_win_get_cursor(0)[1]]
     if row then row.run() end
@@ -197,7 +285,8 @@ local function draw(buf, recent)
   vim.keymap.set("n", "<LeftMouse>", function()
     local pos = vim.fn.getmousepos()
     local inside = vim.list_contains(vim.fn.win_findbuf(buf), pos.winid) and pos.column > #pad
-    pressed[buf] = inside and { win = pos.winid, line = pos.line, key = rows[pos.line] and rows[pos.line].key } or nil
+    local row = rows[pos.line]
+    pressed[buf] = inside and row and { win = pos.winid, line = pos.line, key = row.key, item = row.item } or nil
     return "<LeftMouse>"
   end, { buffer = buf, nowait = true, expr = true })
   vim.keymap.set("n", "<LeftRelease>", function()
@@ -206,10 +295,10 @@ local function draw(buf, recent)
     local same = press and pos.winid == press.win and pos.line == press.line
     local row = same and rows[pos.line]
     pressed[buf] = nil
-    if not row or row.key ~= press.key then return end
+    if not row or row.key ~= press.key or row.item ~= press.item then return end
     row.run()
     local opened = api.nvim_get_current_buf()
-    if opened == buf then return end
+    if row.item or opened == buf then return end
     local extra = { "<2-LeftMouse>", "<3-LeftMouse>", "<LeftMouse>" }
     local kept = {}
     vim.b[opened].straps_eyecandy_opening = true
@@ -244,6 +333,7 @@ end
 function M.refresh() end
 
 function M.open()
+  ready()
   vim.cmd.stopinsert()
   for _, other in ipairs(api.nvim_list_bufs()) do
     if api.nvim_buf_get_name(other) == NAME then
@@ -293,7 +383,9 @@ function M.open()
   M.recolor = recolor
   M.refresh = function()
     vim.schedule(function()
-      if api.nvim_buf_is_valid(buf) and not vim.deep_equal(shown[buf], progress()) then draw(buf, recent) end
+      if not api.nvim_buf_is_valid(buf) then return end
+      local now = progress()
+      if not vim.deep_equal(shown[buf], now) then draw(buf, recent, now) end
     end)
   end
   api.nvim_create_autocmd({ "WinEnter", "CursorHold" }, { group = group, buffer = buf, callback = function() M.refresh() end })
@@ -317,6 +409,7 @@ function M.wanted()
 end
 
 function M.setup()
+  ready()
   if not require("straps_eyecandy.config").values.home then return end
   local group = api.nvim_create_augroup("StrapsEyecandyStartup", { clear = true })
   local function maybe()

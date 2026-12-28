@@ -2744,3 +2744,273 @@ describe("tree tab setup", function()
     assert.truthy(c.lua([[return vim.fn.execute("messages")]]):find("setup() first", 1, true))
   end)
 end)
+
+describe("agent views in a tree tab", function()
+  if not H.layout_root then
+    pending("needs STRAPS_LAYOUT_ROOT")
+    return
+  end
+
+  after_each(function() c.stop() end)
+
+  local function load_layout()
+    c.lua([[
+      vim.opt.rtp:append(...)
+      vim.cmd.runtime("plugin/straps_layout.lua")
+      _G.layout_plugin = require("straps_layout")
+      _G.call = function(tool, input, session)
+        local ok, out = pcall(require("straps.registry").call, "tool." .. tool, input, { bufnr = session or _G.s })
+        return tostring(out)
+      end
+      require("straps.delegation").resolve_route = function() return { provider = "stub", transport = { curl = true } } end
+      _G.spawn = function(session)
+        _G.hold = true
+        local before = {}
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do before[buf] = true end
+        _G.said = _G.call("spawn", { task = "look", show = true }, session)
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          if not before[buf] and vim.b[buf].straps_task then return buf end
+        end
+        error(_G.said)
+      end
+      _G.entries = function() return #_G.layout_plugin.list() end
+      _G.state = function()
+        local d = _G.layout()
+        d.focus, d.mode, d.tabs = vim.api.nvim_get_current_win(), vim.api.nvim_get_mode().mode, #vim.api.nvim_list_tabpages()
+        d.lines = vim.api.nvim_buf_get_lines(_G.tree().timeline_buf, 0, -1, false)
+        return d
+      end
+    ]], H.layout_root)
+  end
+
+  local function start_with_layout(size, count)
+    start(size, count)
+    load_layout()
+  end
+
+  local function state()
+    c.flush()
+    return c.lua([[return _G.state()]])
+  end
+
+  it("changes no window, focus or mode, and counts each view on its agent's row", function()
+    start_with_layout({ 140, 40 }, 2)
+    open()
+    c.input("i")
+    local before = state()
+    assert.are.equal("i", before.mode)
+    local out = c.lua([[
+      local path = vim.fn.tempname() .. ".txt"
+      vim.fn.writefile({ "one", "two" }, path)
+      local term = vim.api.nvim_create_buf(false, false)
+      vim.api.nvim_buf_call(term, function() vim.fn.jobstart({ "true" }, { term = true }) end)
+      vim.b[term].straps_terminal = { session = _G.kids[1], command = "true" }
+      return { _G.call("show_terminal", { buffer = term }, _G.kids[1]), _G.call("show_user", { path = path }),
+        _G.call("show_buffer", { content = "x" }, _G.kids[1]),
+        _G.call("show_diff", { left = "a", right = "b" }, _G.kids[1]) }
+    ]])
+    for _, text in ipairs(out) do assert.truthy(text:find("not on screen", 1, true), text) end
+    local after = state()
+    for _, key in ipairs({ "wins", "root", "root_width", "timeline", "focus", "mode", "tabs" }) do
+      assert.are.equal(before[key], after[key], key)
+    end
+    assert.are.same(heights(before), heights(after))
+    assert.truthy(after.winbar:find("+4 to see", 1, true), after.winbar)
+    assert.truthy(after.lines[2]:find("+1 ", 1, true), after.lines[2])
+    assert.truthy(table.concat(after.lines, "\n", 3):find("+3 ", 1, true), vim.inspect(after.lines))
+  end)
+
+  it("opens the row's oldest unseen view with v, and any session's from the first line", function()
+    start_with_layout({ 140, 40 }, 1)
+    open()
+    c.lua([[
+      _G.call("show_buffer", { content = "root view" })
+      _G.call("show_buffer", { content = "child old" }, _G.kids[1])
+      _G.call("show_buffer", { content = "child new" }, _G.kids[1])
+      _G.home = vim.api.nvim_get_current_tabpage()
+      _G.press = function(row)
+        vim.api.nvim_set_current_tabpage(_G.home)
+        vim.api.nvim_set_current_win(_G.tree().timeline_win)
+        vim.api.nvim_win_set_cursor(0, { row, 0 })
+        vim.api.nvim_feedkeys("v", "x", false)
+        return vim.api.nvim_get_current_line()
+      end
+    ]])
+    c.flush()
+    assert.are.equal("child old", c.lua([[return _G.press(3)]]))
+    assert.are.equal("root view", c.lua([[return _G.press(1)]]))
+    assert.are.equal("child new", c.lua([[return _G.press(3)]]))
+    assert.are.equal(2, c.lua([[
+      return #vim.tbl_filter(function(tab) return vim.t[tab].straps_views or vim.t[tab].straps_no_views end, vim.api.nvim_list_tabpages())
+    ]]))
+    c.lua([[vim.api.nvim_set_current_tabpage(_G.home)]])
+    assert.falsy(state().winbar:find("to see", 1, true))
+  end)
+
+  it("skips a view that can no longer open", function()
+    start_with_layout({ 140, 40 }, 0)
+    open()
+    local result = c.lua([[
+      local path = vim.fn.tempname() .. ".txt"
+      vim.fn.writefile({ "gone" }, path)
+      _G.call("show_user", { path = path })
+      _G.call("show_buffer", { content = "next view" })
+      vim.api.nvim_buf_delete(vim.fn.bufnr(path), { force = true })
+      vim.fn.delete(path)
+      local home, said = vim.api.nvim_get_current_tabpage(), {}
+      vim.notify = function(text) said[#said + 1] = text end
+      local function press()
+        vim.api.nvim_set_current_tabpage(home)
+        vim.api.nvim_set_current_win(_G.tree().timeline_win)
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        vim.api.nvim_feedkeys("v", "x", false)
+        return vim.api.nvim_get_current_line()
+      end
+      local line = press()
+      said = {}
+      press()
+      return { line = line, said = table.concat(said, "\n") }
+    ]])
+    assert.are.equal("next view", result.line)
+    assert.truthy(result.said:find("no such file", 1, true), result.said)
+    assert.falsy(result.said:find("no unseen view", 1, true), result.said)
+  end)
+
+  it("warns once when the views tab cannot show another view", function()
+    start_with_layout({ 140, 40 }, 0)
+    open()
+    local said = c.lua([[
+      for i = 1, 4 do _G.call("show_buffer", { content = "v" .. i }) end
+      local home = vim.api.nvim_get_current_tabpage()
+      _G.layout_plugin.open(_G.layout_plugin.list()[1].id)
+      vim.wo.winfixbuf = true
+      vim.api.nvim_set_current_tabpage(home)
+      local said = {}
+      vim.notify = function(text) said[#said + 1] = text end
+      vim.api.nvim_set_current_win(_G.tree().timeline_win)
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      vim.api.nvim_feedkeys("v", "x", false)
+      return said
+    ]])
+    assert.are.equal(1, #said)
+  end)
+
+  it("gives a spawned child its pane when straps-layout loads after the tree opens", function()
+    start({ 140, 40 }, 0)
+    open()
+    load_layout()
+    local child = c.lua([[return _G.spawn()]])
+    assert.are.equal(child, state().panes[1].buf)
+    assert.are.equal(0, c.lua([[return _G.entries()]]))
+  end)
+
+  it("gives a spawned child its pane when straps-layout loads before eyecandy's setup", function()
+    start({ 140, 40 }, 0)
+    load_layout()
+    c.lua([[_G.layout_plugin.register_pane_lookup(nil) require("straps_eyecandy.tree").setup()]])
+    open()
+    local child = c.lua([[return _G.spawn()]])
+    assert.are.equal(child, state().panes[1].buf)
+    assert.are.equal(0, c.lua([[return _G.entries()]]))
+  end)
+
+  it("keeps the whole count and the row width at any size", function()
+    start({ 140, 40 }, 1)
+    local rows = c.lua([[
+      local timeline = require("straps_eyecandy.timeline")
+      local original, buf, out = timeline.state, vim.api.nvim_create_buf(false, true), {}
+      timeline.state = function() return "waiting on you 3m12s" end
+      for _, width in ipairs({ 50, 80, 140 }) do
+        for _, count in ipairs({ 0, 12 }) do
+          local view = timeline.draw(buf, { { buf = _G.s, depth = 0 } }, width, nil, { [_G.s] = count })
+          local row = vim.api.nvim_buf_get_lines(buf, 1, 2, false)[1]
+          out[#out + 1] = { width = vim.fn.strdisplaywidth(row), bars = view.bars, label = view.label, text = row }
+        end
+      end
+      timeline.state = original
+      return out
+    ]])
+    assert.are.equal(6, #rows)
+    for i = 1, #rows, 2 do
+      local plain, counted = rows[i], rows[i + 1]
+      assert.are.same({ plain.width, plain.bars, plain.label }, { counted.width, counted.bars, counted.label })
+      assert.truthy(counted.text:find("+12 wai", 1, true), counted.text)
+      assert.falsy(plain.text:find("+", 1, true), plain.text)
+    end
+  end)
+
+  it("counts views from other sessions as elsewhere", function()
+    start_with_layout({ 140, 40 }, 1)
+    open()
+    c.lua([[_G.call("show_buffer", { content = "x" }, require("straps.state").new_session())]])
+    local after = state()
+    assert.truthy(after.winbar:find("+1 elsewhere", 1, true), after.winbar)
+    assert.falsy(after.winbar:find("to see", 1, true))
+  end)
+
+  it("gives a spawned child its pane and no other window or entry", function()
+    start_with_layout({ 140, 40 }, 0)
+    open()
+    c.input("i")
+    local before = state()
+    local child = c.lua([[return _G.spawn()]])
+    local after = state()
+    assert.are.equal("i", before.mode)
+    assert.are.equal("i", after.mode)
+    assert.are.equal(before.focus, after.focus)
+    assert.falsy(c.lua([[return _G.said]]):find("not on screen", 1, true))
+    assert.are.equal(1, #after.panes)
+    assert.are.equal(child, after.panes[1].buf)
+    assert.are.equal(3, after.wins)
+    assert.are.equal(0, c.lua([[return _G.entries()]]))
+  end)
+
+  it("stores a child without a pane, and marks it seen in the pane it gets later", function()
+    start_with_layout({ 140, 40 }, 0)
+    open()
+    local child = c.lua([[vim.cmd("botright 3split") vim.cmd("wincmd p") return _G.spawn()]])
+    c.flush()
+    assert.truthy(c.lua([[return _G.said]]):find("not on screen", 1, true))
+    assert.are.equal(1, c.lua([[return _G.entries()]]))
+    c.lua([[vim.cmd("wincmd b") vim.cmd("close")]])
+    local after = state()
+    assert.are.equal(child, after.panes[1].buf)
+    assert.is_false(c.lua([[return _G.layout_plugin.list()[1].seen]]))
+    c.lua([[vim.api.nvim_set_current_win(...)]], after.panes[1].win)
+    assert.is_true(c.lua([[return _G.layout_plugin.list()[1].seen]]))
+  end)
+
+  it("stores another root's child", function()
+    start_with_layout({ 140, 40 }, 0)
+    local before = open()
+    c.lua([[_G.spawn(require("straps.state").new_session())]])
+    local after = state()
+    assert.are.equal(before.wins, after.wins)
+    assert.are.equal(1, c.lua([[return _G.entries()]]))
+  end)
+
+  it("opens a spawned child in the ordinary tab while the root's tree tab is in the background", function()
+    start_with_layout({ 200, 40 }, 0)
+    open()
+    local found = c.lua([[
+      vim.cmd("tabfirst")
+      assert(not vim.t.straps_no_views)
+      local child = _G.spawn()
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_get_buf(win) == child then return true end
+      end
+      return false
+    ]])
+    assert.is_true(found)
+    assert.are.equal(1, c.lua([[return _G.entries()]]))
+  end)
+
+  it("lets a tab show views again when the tree stops managing it", function()
+    start_with_layout({ 200, 40 }, 0)
+    open()
+    assert.is_true(c.lua([[return vim.t.straps_no_views]]))
+    c.lua([[vim.api.nvim_buf_delete(_G.s, { force = true })]])
+    c.settle(100)
+    assert.is_nil(c.lua([[return vim.t.straps_no_views]]))
+  end)
+end)

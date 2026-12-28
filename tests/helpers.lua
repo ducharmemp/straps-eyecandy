@@ -24,7 +24,12 @@ vim.opt.rtp:prepend(root)
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;"
   .. straps_root .. "/lua/?.lua;" .. straps_root .. "/lua/?/init.lua;" .. package.path
 
-local H = { root = root, straps_root = straps_root, render_root = render_root }
+local layout_root = vim.env.STRAPS_LAYOUT_ROOT
+if layout_root == "" then layout_root = nil end
+assert(not layout_root or vim.fn.isdirectory(layout_root .. "/lua/straps_layout") == 1,
+  "no straps-layout checkout at " .. tostring(layout_root) .. " (set or unset STRAPS_LAYOUT_ROOT)")
+
+local H = { root = root, straps_root = straps_root, render_root = render_root, layout_root = layout_root }
 
 local BOOT = [[
   local opts, real_provider = ...

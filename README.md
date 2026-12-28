@@ -16,7 +16,7 @@ Cinch is the name Straps gives the agent, and the screens call a Straps session 
 - **Tree tab:** `:StrapsTree` opens a tab with a session, its live subagents in their own panes, and a timeline of what each one did and when.
 - **Tabline:** the row of tabs at the top of the screen shows every top-level session with its state.
 - **Agent dashboard:** `:StrapsAgents` draws its rows with the same straps as a session.
-- **Cinch in the session:** with `critter = true`, a small buckle walks around in the session and shows what Cinch is doing. Off by default.
+- **Cinch in the session:** with `critter = true`, a small buckle walks around in the session and shows what Cinch is doing. Off by default; straps-suite turns it on.
 
 straps-eyecandy makes no network requests of its own. The extension adds nothing to what Straps sends to your session's provider; it sends nothing itself and costs nothing on its own. See `:help straps-eyecandy-data`; `:help straps-privacy` lists what Straps sends.
 
@@ -28,7 +28,9 @@ Neovim 0.12 or newer, a Straps version with `straps.ui.set_provider`, and [strap
 
 Included in [straps-suite](https://github.com/ducharmemp/straps-suite) as `extensions.eyecandy`. straps-suite turns it on by default when `extensions.render` is on and calls its `setup()`; pass options in `extensions.eyecandy`.
 
-Try it with the suite's `trynix`, a flake package that starts Neovim with straps-suite, which includes this extension. Without a key for TypeSafe, a third-party rating service, the suite's classifier denies every tool call it assesses; with a key it sends agent tool calls to TypeSafe, and some of them to Anthropic or OpenAI under your login. Enter the key with `read -rs TYPESAFE_API_KEY && export TYPESAFE_API_KEY` first. Then run `nix run github:ducharmemp/straps-suite#trynix`. This repository's own `trynix` pins an older Straps and fails at startup.
+Try it: `nix run github:ducharmemp/straps-eyecandy#trynix`. `trynix` is a flake package that starts Neovim with Straps, straps-render.nvim and this extension configured.
+
+The suite's `trynix` is a flake package that starts Neovim with straps-suite, which includes this extension. The suite's classifier needs a TypeSafe API key and sends agent tool calls to third parties; read [Try it](https://github.com/ducharmemp/straps-suite#try-it) in the straps-suite README before you run `nix run github:ducharmemp/straps-suite#trynix`.
 
 ## Quick start
 

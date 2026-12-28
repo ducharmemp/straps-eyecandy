@@ -531,7 +531,16 @@ local function fit_state(text, width)
   return fit(word, width - #duration - 1) .. " " .. duration
 end
 
-function M.draw(buf, lanes, width, shown)
+local function fit_unseen(text, count, width)
+  if not count or count == 0 then return fit_state(text, width) end
+  local prefix = "+" .. count .. " "
+  local room = math.max(1, width - #prefix)
+  local word = text:match("^(.-) %d+[hms]%d*[ms]?$")
+  if word and vim.fn.strdisplaywidth(text) > room then text = word end
+  return prefix .. fit(text, room)
+end
+
+function M.draw(buf, lanes, width, shown, unseen)
   local label = math.min(M.LABEL, math.max(8, math.floor(width / 4)))
   local state = math.min(24, math.max(10, math.floor(width / 5)))
   local bars = math.max(1, width - label - state - 2)
@@ -560,7 +569,7 @@ function M.draw(buf, lanes, width, shown)
       elseif c[2] then row_marks[#row_marks + 1] = { at, at + #c[1], c[2] } end
       at = at + #c[1]
     end
-    local tail = " " .. fit(fit_state(M.state(lane.buf), state), state)
+    local tail = " " .. fit(fit_unseen(M.state(lane.buf), unseen and unseen[lane.buf], state), state)
     row[#row + 1] = tail
     row_marks[#row_marks + 1] = { at, at + #tail, "StrapsEyecandyMuted" }
     lines[#lines + 1] = table.concat(row)

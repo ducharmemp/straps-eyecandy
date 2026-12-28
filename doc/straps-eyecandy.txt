@@ -73,7 +73,8 @@ What the extension adds:
 - Agent dashboard: |:StrapsAgents| draws its rows with the same straps and
   brackets as a session.
 - Cinch in the session: with the `critter` option, a small buckle walks
-  around in the session and shows what Cinch is doing. Off by default.
+  around in the session and shows what Cinch is doing. Off by default;
+  straps-suite turns it on.
 - Compaction: the old text on the screen falls into a black hole when Straps
   compacts a session.
 
@@ -92,17 +93,16 @@ straps-suite includes this extension as `extensions.eyecandy`
 is on. The suite calls `setup()` for you; pass options in
 `extensions.eyecandy`.
 
-`trynix` is a flake package that starts Neovim with straps-suite, which
-includes this extension. Without a key for TypeSafe, a third-party rating
-service, the suite's classifier denies every tool call it assesses; with a
-key it sends agent tool calls to TypeSafe, and some of them to Anthropic or
-OpenAI under your login. Enter the key with
-`read -rs TYPESAFE_API_KEY && export TYPESAFE_API_KEY` first. Then run: >sh
+This repository's `trynix` is a flake package that starts Neovim with Straps,
+straps-render.nvim and this extension configured: >sh
+    nix run github:ducharmemp/straps-eyecandy#trynix
+<
+The suite's `trynix` is a flake package that starts Neovim with
+straps-suite, which includes this extension. The suite's classifier needs a
+TypeSafe API key and sends agent tool calls to third parties; read the
+`trynix` paragraph in |straps-suite-intro| before you run: >sh
     nix run github:ducharmemp/straps-suite#trynix
 <
-This repository's own `trynix` pins a Straps without
-`straps.ui.set_provider` and stops at startup with "update straps.nvim for
-sign-in support".
 Setup order: >lua
     require("straps").setup()
     require("straps-render").setup()
@@ -251,8 +251,9 @@ named straps-eyecandy-opt-{name}.
                                                   *straps-eyecandy-opt-agents*
     agents        the |:StrapsAgents| styling in |straps-eyecandy-agents|
                                                  *straps-eyecandy-opt-critter*
-    critter       Cinch walking around in the session, `false` by default;
-                  needs `headers` and `animate`. See
+    critter       Cinch walking around in the session, `false` by default
+                  (straps-suite sets `true`); needs `headers` and
+                  `animate`. See
                   |straps-eyecandy-critter|
                                               *straps-eyecandy-opt-compaction*
     compaction    the black hole after a compaction; needs `animate`. See
@@ -451,6 +452,24 @@ session's height, or a 'winwidth' that leaves the session under 56 columns,
 resizes the tree tab's windows when you enter one, until the tree tab sets
 sizes again.
 
+Agent views ~
+With straps-layout (|straps-layout|), a file, report, diff or terminal that an
+agent shows opens no window in the tree tab. Each timeline row counts its
+session's unseen views as `+N` before the session's state. The timeline title
+counts them as `+N to see`, and views from sessions outside the tree as
+`+N elsewhere`. `v` on a row opens that session's oldest unseen view in a
+separate tab; on the first line it opens the oldest of any session. It skips a
+view whose file is gone. `v` never starts Visual mode in the timeline.
+
+A subagent spawned with `show=true` gets its pane. When it has none, its
+transcript counts as a view on the parent's row, and is seen once you enter the
+pane it gets later. A subagent that loses its pane when the screen has no more
+room does not count as a view; the title counts it under `+N not shown`.
+
+Without straps-layout, each of these views opens a split in the tree tab, and
+the rules of the next section apply. `v` then only says that it needs
+straps-layout.
+
 Windows the tree tab did not open ~
 While a split the tree tab did not open is in the tab, such as a location
 list or a question, the tree tab changes no sizes and opens no pane. The
@@ -637,17 +656,17 @@ Move the cursor near a resting Cinch to see it look, scoot away or follow.
 Before sleep it may gather punctuation into a nest. Work scatters the nest.
 Look for dreams of passing tests, fish and buckles. Cinch may dream that a
 build failed and wake with a start. Return after five seconds away and you
-may catch it playing. Permission requests and tool errors take precedence. Props need
-empty cells and may disappear in a narrow window.
+may catch it playing. Permission requests and tool errors take precedence.
+Props need empty cells and may disappear in a narrow window.
 When a long answer pushes the newest header above the window, Cinch and the
 belt loops stay by your message instead. Cinch stands only on empty cells.
 With no room, it hides. The buffer's text does not change, and it opens no
 window.
 
-Cost before these animations: in five runs of `tests/bench_critter.lua` at
-100x40, Cinch and the headers together took a median of 22 ms of work per
-second during a run and 2 ms per second during sleep. With the option off,
-the extension does not load Cinch.
+Cost: at 100x40 under Neovim 0.12.7 on an Intel Core Ultra 7 155U, Cinch
+and the headers together took a median over five runs of 10.4 ms of work
+per second during a run and 0.7 ms per second during sleep. With the option
+off, the extension does not load Cinch.
 
 Limits ~
 - When text changes under Cinch, Cinch can cover it until its next frame.
@@ -669,6 +688,9 @@ the name in block letters. A smaller window shows a one-line strap. "Start a
 new chat" opens the session at once, and a strap buckles up over it for a
 third of a second. Any key ends that.
 
+Recent chats lists up to five chats. The list and "Go back to your last chat"
+skip subagents. Forks you create with :StrapsFork count as chats.
+
 Each recent chat shows its strap between the title and the time. Its pattern
 is the chat's weave, described in |straps-eyecandy-agents|. Its length, 3 to 8
 cells, grows with the size of the file. The last cell shows how the chat was
@@ -680,6 +702,37 @@ left:
     …       a message of yours with no reply
     ╌       a notice from Straps, such as a run you stopped
     none    anything else
+
+Home actions ~                               *straps-eyecandy-home-register*
+
+Extensions can add rows before Quit. Press the row's key, click the row or
+press <Enter> on it. With straps-management, `u` runs |:StrapsUpdates| when
+no other extension owns `u`. Opening Home does not start an update check.
+
+To add a row, call `register` once and keep the function it returns: >lua
+    local home = require('straps_eyecandy.home')
+    local remove = home.register({
+      key = 'w', text = 'Show working directory',
+      detail = function() return vim.fn.fnamemodify(vim.fn.getcwd(), ':~') end,
+      run = function() vim.cmd('pwd') end,
+    })
+<
+Run |:StrapsHome| and press `w` to check the result. Call `remove()` to
+remove the row. Repeated calls leave later registrations alone.
+
+Use one ASCII letter. Keys distinguish case. Home reserves `i`, `n`, `q`,
+`r`, `s` and `t`. Registration raises an error for a duplicate or reserved
+key. Supply a nonblank `text` label and a `run` function. Keep the label
+and optional `detail` on one line without control characters.
+
+For changing details, return a string from a function. Home calls it during
+redraws and refreshes. Read cached state there. An error or invalid result
+leaves the detail blank. Call `home.refresh()` after the state changes.
+
+For an optional integration, check `package.loaded['straps_eyecandy.home']`.
+If the module has not loaded, listen for `User StrapsHomeReady`. EyeCandy
+fires the event once on the first Home setup or open. The event also fires
+when `home = false` disables automatic opening.
 
                                                     *straps-eyecandy-sign-in*
 Signing in ~

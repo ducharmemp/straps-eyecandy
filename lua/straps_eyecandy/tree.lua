@@ -3,6 +3,7 @@ local timeline = require("straps_eyecandy.timeline")
 local overlay = require("straps_eyecandy.overlay")
 local rope = require("straps_eyecandy.rope")
 local scrub = require("straps_eyecandy.scrub")
+local views = require("straps_eyecandy.views")
 local ticker = require("straps_eyecandy.ticker")
 local M = { MAX = 4, ROOT_MIN = 56, NEED_MS = 500, RETRY_MS = 5000, SECOND_MS = 1000, THROW_MS = 2000, TICK_MS = require("straps_eyecandy.ticker").INTERVAL }
 local api = vim.api
@@ -420,6 +421,13 @@ local function header_at(win, buf)
   return found
 end
 
+local function pane_for(buf)
+  local tree = trees[api.nvim_get_current_tabpage()]
+  if not tree or session.root_of(buf) ~= tree.root then return end
+  M.pass(tree)
+  return trees[tree.tab] == tree and pane_of(tree, buf) or nil
+end
+
 local function throw_ropes(tree)
   local throws = tree.throws or {}
   tree.throws = nil
@@ -567,7 +575,9 @@ function M.draw(tree, lane_list)
   local width = session.text_width(tree.timeline_win)
   local top = vim.fn.line("w0", tree.timeline_win)
   local shown = { top, top + api.nvim_win_get_height(tree.timeline_win) - 1 }
-  tree.view = timeline.draw(tree.timeline_buf, lane_list or lanes(tree), width, shown)
+  lane_list = lane_list or lanes(tree)
+  tree.unseen = views.count(lane_list)
+  tree.view = timeline.draw(tree.timeline_buf, lane_list, width, shown, tree.unseen.lanes)
   tree.drawn_version = timeline.version()
   scrub.hold(tree)
   local view = tree.view
@@ -580,6 +590,9 @@ end
 function M.winbar(tree)
   local text = "%#StrapsEyecandyCinch1#━━⟦ timeline ⟧%#StrapsEyecandyMuted#"
   if (tree.hidden or 0) > 0 then text = text .. " +" .. tree.hidden .. " not shown" end
+  local unseen = tree.unseen
+  if unseen.total > 0 then text = text .. " +" .. unseen.total .. " to see" end
+  if unseen.elsewhere > 0 then text = text .. " +" .. unseen.elsewhere .. " elsewhere" end
   return text
 end
 
@@ -610,6 +623,7 @@ function forget(tab)
   local tree = trees[tab]
   if not tree then return end
   trees[tab] = nil
+  if api.nvim_tabpage_is_valid(tab) then vim.t[tab].straps_no_views = nil end
   if tree.timer then
     tree.timer:stop()
     tree.timer:close()
@@ -660,6 +674,17 @@ function M.jump(tree)
   api.nvim_win_set_cursor(win, { row + 1, 0 })
 end
 
+function M.view(tree)
+  if not views.active() then
+    say("straps: v needs straps-layout, and no fn.place_view of your own", vim.log.levels.INFO)
+    return
+  end
+  local row = api.nvim_win_get_cursor(0)[1]
+  local buf = tree.view and tree.view.rows[row]
+  if row > 1 and not buf then return end
+  if not views.open_oldest(buf) then say("straps: no unseen view here", vim.log.levels.INFO) end
+end
+
 local function make_timeline(tree)
   if tree.timeline_buf and api.nvim_buf_is_valid(tree.timeline_buf) then pcall(api.nvim_buf_delete, tree.timeline_buf, { force = true }) end
   local buf = api.nvim_create_buf(false, true)
@@ -684,6 +709,8 @@ local function make_timeline(tree)
   for _, lhs in ipairs({ "<CR>", "<2-LeftMouse>" }) do
     vim.keymap.set("n", lhs, function() M.jump(tree) end, { buffer = buf, silent = true, nowait = true })
   end
+  vim.keymap.set("n", "v", function() M.view(tree) end,
+    { buffer = buf, silent = true, nowait = true, desc = "straps: show this agent's oldest unseen view" })
   tree.timeline_buf, tree.timeline_win = buf, win
   local function on(event, callback)
     api.nvim_create_autocmd(event, { buffer = buf, callback = function()
@@ -769,6 +796,7 @@ function M.open(target)
   vim.bo[api.nvim_win_get_buf(win)].bufhidden = "wipe"
   local tree = { root = root, tab = tab, root_win = win, slots = {}, closed = {}, hidden = 0 }
   trees[tab] = tree
+  vim.t[tab].straps_no_views = true
   tree.mutating = true
   local ok, err = pcall(function()
     require("straps.ui").show_session(root, "none", { keep_unmodified = true })
@@ -898,6 +926,7 @@ end
 
 function M.setup()
   local group = api.nvim_create_augroup("StrapsEyecandyTree", { clear = true })
+  views.register(pane_for)
   api.nvim_create_autocmd({ "BufEnter", "BufWinEnter" }, { group = group, callback = function(ev) map_agents(ev.buf, true) end })
   for _, buf in ipairs(api.nvim_list_bufs()) do map_agents(buf, true) end
   api.nvim_create_autocmd("WinNew", { group = group, callback = function()
@@ -941,6 +970,11 @@ function M.setup()
       end
     end
     if ev.match == "StrapsRunStart" then ticker.wake() end
+  end })
+
+  api.nvim_create_autocmd("User", { group = group, pattern = "StrapsViewsChanged", callback = function()
+    views.register(pane_for)
+    for _, tree in pairs(trees) do pcall(M.draw, tree) end
   end })
 
   ticker.subscribe("tree", animate)
