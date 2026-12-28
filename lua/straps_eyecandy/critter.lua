@@ -3,6 +3,7 @@ local headers = require("straps_eyecandy.headers")
 local highlights = require("straps_eyecandy.highlights")
 local layout = require("straps_eyecandy.critter_view")
 local scenes = require("straps_eyecandy.critter_scenes")
+local reactions = require("straps_eyecandy.critter_reactions")
 local draw_children = require("straps_eyecandy.critter_children")
 local session = require("straps_eyecandy.session")
 local M = { SLEEP_MS = 30000, SHOCK_MS = 1300, SEW_MS = 2200, SHRUG_MS = 1800, CHEER_MS = 1800, GROW_MS = 450, SPARK_MS = 160,
@@ -35,6 +36,7 @@ end
 
 local function hide(actor)
   erase(actor)
+  actor.run, actor.skid, actor.breath = nil, nil, nil
   actor.row, actor.path, actor.spot, actor.spark, actor.name = nil, nil, nil, nil, nil
 end
 
@@ -80,15 +82,22 @@ local function react(memory, exchange, t, quiet)
     memory.done = memory.newest and index > memory.newest and 0 or #results
     memory.newest = math.max(memory.newest or 0, index)
     memory.index, memory.torn, memory.denied = index, {}, {}
+    memory.failures, memory.retry = 0, nil
   end
   for i = memory.done + 1, #results do
     local name, failed = results[i].name or "", results[i].state ~= "ok"
     if failed and (memory.denied[name] or 0) > 0 then
       memory.denied[name] = memory.denied[name] - 1
     elseif failed then
+      memory.failures, memory.retry, memory.sew = memory.failures + 1, nil, nil
       memory.torn[name], memory.shock = true, t + M.SHOCK_MS
-    elseif memory.torn[name] then
-      memory.torn[name], memory.shock, memory.sew = nil, nil, t + M.SEW_MS
+    else
+      if memory.torn[name] then
+        if not quiet and memory.failures >= 3 then memory.retry = t end
+        if memory.retry and t - memory.retry >= M.SEW_MS then memory.retry = nil end
+        memory.torn[name], memory.shock, memory.sew = nil, nil, (memory.retry or t) + M.SEW_MS
+      end
+      memory.failures = 0
     end
   end
   memory.done = #results
@@ -190,7 +199,14 @@ local function choose(view, found, t)
   local header_reach = header == view.draft and reach or headers.WIDTH
   if asked then return view.draft and stand(view, "tug", view.draft, reach, beat) end
   for _, name in ipairs({ "shrug", "shock", "sew" }) do
-    if header and memory[name] and t < memory[name] then return stand(view, name, header, header_reach, beat) end
+    if header and memory[name] and t < memory[name] then
+      local spot = stand(view, name, header, header_reach, beat)
+      if spot and name == "sew" and memory.retry then
+        local age = t - memory.retry
+        if age >= 900 then spot.text = age < 1450 and "⟦·ᴗ·⟧" or acts.cheer[beat % 2 + 1] end
+      end
+      return spot
+    end
   end
   if running and #found.calls > 0 then
     local spot = work(view, found.calls, beat, t)
@@ -200,20 +216,15 @@ local function choose(view, found, t)
   if not view.draft then return end
   if memory.cheer and t < memory.cheer then return stand(view, "cheer", view.draft, reach, beat) end
   if memory.still and t - memory.still > M.SLEEP_MS then return stand(view, "sleep", view.draft, reach, math.floor(t / M.SLEEP_TICK_MS)) end
-  return stand(view, "rest", view.draft, reach, beat)
+  return stand(view, "rest", view.draft, reach, beat % 20 == 19 and #acts.rest - 1 or 0)
 end
 
 local function route(view, actor, spot, width)
-  local row, goal = layout.row(view, actor.spot), layout.row(view, spot)
-  if not row or not goal then return end
-  local points = { { x = actor.x, row = row, at = 0 }, { x = spot.x, row = goal } }
-  if row ~= goal then
-    local lane = 0
-    for r = math.min(row, goal), math.max(row, goal) do lane = math.max(lane, (view.ends[r] or view.right) + 2) end
-    if lane + width - 1 > view.right then return end
-    lane = math.max(lane, math.min(actor.x, spot.x))
-    points = { points[1], { x = lane, row = row }, { x = lane, row = goal }, points[2] }
-  end
+  local row, goal = actor.row, layout.row(view, spot)
+  local lane = actor.x
+  for r = math.min(row, goal), math.max(row, goal) do lane = math.max(lane, (view.ends[r] or view.right) + 2) end
+  if lane + width - 1 > view.right then return end
+  local points = { { x = actor.x, row = row, at = 0 }, { x = lane, row = row }, { x = lane, row = goal } }
   for i = 2, #points do
     local a, b = points[i - 1], points[i]
     b.at = a.at + math.max(math.abs(a.x - b.x) / COLUMNS_PER_SECOND, math.abs(a.row - b.row) / ROWS_PER_SECOND) * 1000
@@ -238,33 +249,109 @@ local function moving_text(clock, climbing)
 end
 
 local function start_move(view, actor, spot, t)
-  if spot.direct or spot.priority or spot.clickable or actor.spot and actor.spot.direct then
+  local goal = layout.row(view, spot)
+  if spot.direct or spot.priority or spot.clickable or actor.top ~= view.top or actor.spot and actor.spot.clickable then
     actor.path, actor.spark, actor.spot = nil, nil, nil
-  elseif actor.top ~= view.top then
-    actor.path = nil
-  elseif actor.spot and not actor.path and (actor.spot.lnum ~= spot.lnum or actor.spot.up ~= spot.up) then
-    actor.path, actor.began = route(view, actor, spot, api.nvim_strwidth(spot.text)), t
-    if not actor.path then actor.spark = { at = t, x = actor.x, row = layout.row(view, actor.spot) } end
+  elseif actor.spot and not actor.spark then
+    if actor.path and actor.path[#actor.path].row ~= goal then actor.path = nil end
+    if not actor.path and actor.row ~= goal then
+      actor.path, actor.elapsed = route(view, actor, spot, api.nvim_strwidth(spot.text)), 0
+      if not actor.path then actor.spark = { at = t, x = actor.x, row = actor.row } end
+    end
   end
+  actor.dt, actor.last = math.max(0, math.min(40, t - (actor.last or t))), t
   actor.top, actor.name, actor.tool = view.top, spot.name, spot.tool
+end
+
+local function second_wind(actor, from, target, text)
+  local direction = target > from and 1 or -1
+  local run = actor.run
+  if not run or run.direction ~= direction then
+    run = { direction = direction, start = from }
+    actor.run = run
+  end
+  local distance = math.abs(from - run.start)
+  if run.tired == nil and distance >= 24 then run.tired = math.abs(target - from) >= 32 and scenes.chance(12) end
+  if not run.tired or distance >= 44 then return 1, text end
+  local effort = math.min(1, (distance - 24) / 6, (44 - distance) / 6)
+  local face = math.floor(distance / 3) % 2 == 0 and "⟦>╻<⟧˙" or "⟦-╻-⟧;"
+  return 1 - 0.7 * effort, face
+end
+
+local function skid(view, actor, from, target)
+  local run = actor.run
+  if run and not actor.skid and (target - from) * run.direction < 0 and math.abs(from - run.start) >= 10 then
+    local edge = actor.x + 2 * run.direction
+    if edge > view.ends[actor.row] and math.max(edge, actor.x) + 6 <= view.right then
+      actor.skid = { direction = run.direction, age = 0, start = actor.x }
+    end
+    actor.run = nil
+  end
+  local slide = actor.skid
+  if not slide then return end
+  slide.age = slide.age + actor.dt
+  if slide.age >= 150 then actor.skid = nil return end
+  local x = slide.start + slide.direction * math.min(2, math.floor(slide.age / 36))
+  if x <= view.ends[actor.row] or x + 6 > view.right then actor.skid = nil return end
+  return x, slide.direction == 1 and "╴⟦•╺•═⟧" or "⟦═•╸•⟧╶"
 end
 
 local function position(view, actor, spot, t)
   local x, row, text = spot.x, layout.row(view, spot), spot.text
+  local ordinary = actor.spot and not actor.path and not actor.spark and not spot.scripted and not spot.prop and spot.name ~= "sleep"
+  local running = ordinary and actor.x ~= x
+  if not running then actor.run, actor.skid = nil, nil end
+  if not ordinary or running or actor.spot.id ~= spot.id or actor.spot.name ~= spot.name then actor.breath = nil end
   if actor.path then
-    local clock = t - actor.began
+    local clock = actor.elapsed + actor.dt
+    actor.elapsed = clock
     local at, at_row, climbing = along(actor.path, clock)
-    if at then return at, at_row, actor.child and text or moving_text(clock, climbing) end
+    if at then
+      actor.precise = at
+      local face = actor.child and text or moving_text(clock, climbing)
+      if not actor.child and at + api.nvim_strwidth(face) - 1 > view.right then face = LEVEL end
+      return at, at_row, face
+    end
+    actor.precise = actor.path[#actor.path].x
+    actor.dt = clock - actor.path[#actor.path].at
     actor.path = nil
-  elseif actor.spot and not spot.crawling and actor.x and math.abs(actor.x - x) > 1 and not actor.spark then
-    x = actor.x + (x > actor.x and 1 or -1) * math.min(3, math.abs(x - actor.x))
+  end
+  if actor.spot and not actor.spark then
+    local step = COLUMNS_PER_SECOND * actor.dt / 1000
+    local from = actor.precise or actor.x
+    if running then
+      local col, sliding = skid(view, actor, from, x)
+      if col then actor.precise = col return col, row, sliding end
+      local speed, face = second_wind(actor, from, x, text)
+      step = step * speed
+      text = face
+    end
+    actor.precise = from + math.max(-step, math.min(step, x - from))
+    x = math.floor(actor.precise + 0.5)
+    if x == spot.x then
+      if actor.run and actor.run.tired and math.abs(x - actor.run.start) >= 44 then actor.breath = t end
+      actor.run = nil
+    end
+    if x == spot.x or x + api.nvim_strwidth(text) - 1 > view.right then text = spot.text end
+  else
+    actor.precise = x
   end
   if actor.spark then
     local age = t - actor.spark.at
     local char = SPARKS[math.floor(age / M.SPARK_MS * 2) % 2 + 1]
-    if age < M.SPARK_MS and actor.spark.row then return actor.spark.x + 2, actor.spark.row, char end
+    local origin, col = actor.spark.row, actor.spark.x + 2
+    if age < M.SPARK_MS and view.lines[origin] and col > view.ends[origin] and col <= view.right then return col, origin, char end
     if age < 2 * M.SPARK_MS then return x + 2, row, char end
     actor.spark = nil
+  end
+  if actor.breath then
+    local age = t - actor.breath
+    if age < 1080 then
+      local pant = age < 720 and (math.floor(age / 180) % 2 == 0 and "⟦>╻<⟧" or "⟦-°-⟧") or "⟦-╹-⟧╯"
+      if x + api.nvim_strwidth(pant) - 1 <= view.right then text = pant end
+    else
+      actor.breath = nil
+    end
   end
   return x, row, text
 end
@@ -280,12 +367,14 @@ end
 local function place(view, actor, spot, group, t)
   start_move(view, actor, spot, t)
   local x, row, text = position(view, actor, spot, t)
-  x = math.max(x, (view.ends[row] or view.right) + 1)
+  local left = (view.ends[row] or view.right) + 1
+  if x < left then x, actor.precise = left, left end
   local width = api.nvim_strwidth(text)
   if x + width - 1 > view.right or taken(actor, row, x, width) then return hide(actor) end
   if not actor.path then actor.spot = spot end
   actor.x, actor.clickable = x, spot.clickable
   draw(actor, view, text, group, row, x)
+  if spot.on_draw and actor.mark and text == spot.text then spot.on_draw() end
   placed[#placed + 1] = actor
 end
 
@@ -337,10 +426,11 @@ function M.frame()
   local group = highlights.gradient("Cinch", 1)
   if spot then spot.priority = spot.name == "tug" or spot.name == "shock" or spot.name == "sew" or spot.name == "shrug" end
   scenes.pose(memories[buf], view, spot, t, M.SLEEP_MS)
+  reactions.pose(memories[buf], view, spot, t)
   if spot and layout.row(view, spot) then place(view, main, spot, group, t) else hide(main) end
   local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t, actors, place, hide, M.GROW_MS)
   draw_prop(view, main, spot, group)
-  if main.path or main.spark or spot and main.mark and main.x ~= spot.x then return M.MOVE_MS end
+  if main.path or main.spark or spot and main.mark and (main.x ~= spot.x or spot.celebrating) then return M.MOVE_MS end
   if family or spot and spot.crawling then return M.CRAWL_MS end
   return (main.name == "sleep" or not spot) and M.SLEEP_TICK_MS or M.WORK_MS
 end

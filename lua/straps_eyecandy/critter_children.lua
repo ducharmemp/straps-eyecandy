@@ -19,8 +19,11 @@ local function children_of(buf, t, actors, hide, grow_ms)
   end
   for key, actor in pairs(actors) do
     if actor.child and not running[key] then
-      if not actor.leaving then actor.leaving, actor.miss = t, scenes.chance(5) end
-      if t - actor.leaving < grow_ms and vim.api.nvim_buf_is_valid(key) then
+      if not actor.leaving then
+        actor.leaving, actor.miss = t, scenes.chance(5)
+        actor.lingers = not actor.miss and scenes.chance(6)
+      end
+      if t - actor.leaving < grow_ms * (actor.lingers and 4 or 1) and vim.api.nvim_buf_is_valid(key) then
         list[#list + 1] = key
       else
         hide(actor)
@@ -32,11 +35,21 @@ local function children_of(buf, t, actors, hide, grow_ms)
   return list
 end
 
-local function returning(view, main, phase, miss, x, lane)
+local function greeting(actor, phase)
+  if phase < 0.5 then return "(•)" end
+  if phase < 5 / 6 then return actor.miss and "╯ ╱(°)" or "╯✦╰(^)" end
+  if not actor.lingers then return "·" end
+  if phase < 1.5 then return "╯» (°)" end
+  if phase < 2 then return "╮ (•)" end
+  if phase < 3.75 then return "╰♥(^)" end
+  return "·"
+end
+
+local function returning(view, main, phase, actor, x, lane)
   if not main.mark or main.clickable then return end
   local lnum = view.lines[main.row]
   if not lnum then return end
-  local text = phase < 0.5 and "(•)" or phase >= 5 / 6 and "·" or miss and "╯ ╱(°)" or "╯✦╰(^)"
+  local text = greeting(actor, phase)
   local target = main.col + main.width + 1 + lane * 7
   if phase < 0.5 and x then target = target + math.floor(math.max(0, x - target) * (1 - phase * 2)) end
   if target + vim.api.nvim_strwidth(text) - 1 > view.right then return end
@@ -70,7 +83,7 @@ return function(view, header, spot, t, actors, place, hide, grow_ms)
       hide(actor)
     elseif actor.leaving then
       local x = from and from + (i - 1) * LOOP_SPACING + 4
-      target = returning(view, actors.main, (t - actor.leaving) / grow_ms, actor.miss, x, returning_count)
+      target = returning(view, actors.main, (t - actor.leaving) / grow_ms, actor, x, returning_count)
       returning_count = returning_count + 1
     else
       target = patrol(actor, i, t, grow_ms, header, from, to)

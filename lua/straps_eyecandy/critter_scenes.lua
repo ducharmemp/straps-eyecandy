@@ -29,8 +29,10 @@ end
 
 function M.update(s, running, asked, calls, t)
   if running or asked then
-    if s.nest and not asked then s.scatter = t end
+    if s.nest_visible and not asked then s.scatter = t end
+    s.nest_visible = nil
     s.nest, s.cursor, s.start, s.caught, s.dream = nil, nil, nil, nil, nil
+    s.find, s.sneeze, s.nod, s.bedding = nil, nil, nil, nil
   end
   if asked then
     s.scatter, s.toss, s.pace = nil, nil, nil
@@ -64,7 +66,9 @@ end
 local function pose(view, spot, text, x)
   local from, to = layout.free(view, spot.lnum, vim.api.nvim_strwidth(text), spot.up)
   if from then
+    spot.scripted = true
     spot.text, spot.x = text, math.max(from, math.min(to, x or spot.x))
+    return true
   end
 end
 
@@ -72,22 +76,28 @@ local function prop(spot, text, dx, dy)
   spot.prop = { text = text, dx = dx, dy = dy or 0 }
 end
 
+local function ease(a, b, fraction)
+  return math.floor(a + (b - a) * fraction * fraction * (3 - 2 * fraction) + 0.5)
+end
 local function celebrate(s, view, spot, age)
   local from = layout.free(view, spot.lnum, 7, spot.up)
   if not from then return end
   local finish = spot.x
-  spot.direct, spot.crawling = true, true
+  spot.celebrating = true
   if s.chase then
     local step = math.floor(age / 300) + 1
     local faces = { "⟦•╸•⟧", "⟦·╸·⟧", "⟦>╸<══⟧", "⟦°╹°⟧", "⟦•╺•⟧", "⟦>╺<⟧", s.catch and "⟦^╹^⟧✦" or "⟦°╹°⟧?" }
-    pose(view, spot, faces[step], finish - ({ 16, 14, 9, 6, 6, 11, 13 })[step])
+    local offsets = { 0, 12, 14, 9, 6, 6, 11, 0 }
+    pose(view, spot, faces[step], finish - ease(offsets[step], offsets[step + 1], age % 300 / 300))
     if step < 7 then prop(spot, "✦", ({ 11, 9, 9, -4, -6, -3 })[step]) end
   else
-    local distance = math.min(40, finish - from)
-    local progress = math.min(age / 450, 1, (1000 - age) / 550)
-    local offset = age < 1000 and -distance * progress or math.max(0, 5 - math.floor((age - 1000) / 180))
+    local distance = math.min(20, finish - from)
+    local offset
+    if age < 450 then offset = ease(0, -distance, age / 450)
+    elseif age < 1000 then offset = ease(-distance, 4, (age - 450) / 550)
+    else offset = ease(4, 0, (age - 1000) / 1100) end
     local face = age < 450 and "⟦•╺══•⟧" or age < 1000 and "⟦•══╸•⟧" or age < 1300 and "╴⟦>╻<⟧" or "⟦•╺•⟧"
-    pose(view, spot, face, finish + math.floor(offset))
+    pose(view, spot, face, finish + offset)
   end
 end
 
@@ -114,7 +124,43 @@ local function cursor(s, view, spot, t)
   end
 end
 
-local function idle(s, view, spot, t, age, sleep)
+local function punctuation(memory, view, spot, age)
+  local s = memory.scene
+  if s.find == nil then s.find = not memory.pocket and M.chance(4) end
+  if not s.find then return end
+  if age < 600 then
+    pose(view, spot, "⟦•╺•⟧")
+    prop(spot, ";", -3)
+  elseif age < 1400 then
+    pose(view, spot, ";╰⟦°╺°⟧", spot.x - 2)
+  elseif age < 2000 then
+    pose(view, spot, "⟦•╻•⟧;", spot.x - 1)
+  else
+    pose(view, spot, "⟦^╹^⟧")
+    memory.pocket = ";"
+  end
+end
+
+local function sneeze(s, view, spot, age)
+  if s.sneeze == nil then
+    s.sneeze = M.chance(5)
+    s.abort = s.sneeze and M.chance(3)
+  end
+  if not s.sneeze then return end
+  if age < 1200 then
+    pose(view, spot, age < 600 and "⟦·╹·⟧" or "⟦>╹<⟧")
+  elseif s.abort then
+    if age < 1800 then pose(view, spot, "⟦°╻°⟧") end
+  elseif age < 1600 then
+    pose(view, spot, "⟦>╸<⟧", spot.x - 4)
+    prop(spot, "˙·", 6)
+  else
+    pose(view, spot, "⟦·╻·⟧", spot.x - ease(4, 0, (age - 1600) / 1200))
+  end
+end
+
+local function idle(memory, view, spot, t, age, sleep)
+  local s = memory.scene
   if s.caught and t - s.caught < 1400 then
     local dt = t - s.caught
     pose(view, spot, dt < 450 and "⟦^╹^⟧╯○" or dt < 900 and "⟦°╹°⟧!" or "⟦•╹•⟧")
@@ -123,23 +169,46 @@ local function idle(s, view, spot, t, age, sleep)
     celebrate(s, view, spot, t - s.start)
   elseif spot.name == "rest" and cursor(s, view, spot, t) then
     return
+  elseif age >= 6000 and age < 8600 then
+    punctuation(memory, view, spot, age - 6000)
+  elseif age >= 13000 and age < 15800 then
+    sneeze(s, view, spot, age - 13000)
+  elseif age >= sleep - 9000 and age < sleep - 6000 then
+    if s.nod == nil then s.nod = M.chance(3) end
+    if s.nod then
+      local step = math.floor((age - sleep + 9000) / 600) + 1
+      pose(view, spot, ({ "⟦-╹-⟧", "⟦-╻-⟧", "⟦°╹°⟧!", "⟦O╹O⟧", "⟦·╹·⟧" })[step])
+    end
   elseif age >= sleep - 6000 then
     if s.nest == nil then s.nest = M.chance(3) end
+    local frame
+    if age > sleep then
+      local cycle = math.floor((age - sleep) / 14000)
+      if s.dream ~= cycle then s.dream, s.bad = cycle, M.chance(6) end
+      frame = math.floor((age - sleep) % 14000 / 700)
+      if s.bad and frame == 12 then
+        pose(view, spot, "⟦°╹°⟧!")
+        return
+      end
+    end
+    s.nest_visible = nil
     if s.nest then
       local stage = math.min(4, math.floor((age - sleep + 6000) / 1400) + 1)
       local bed = ({ "⟦•╸•⟧╯,", ",⟦•╸•⟧╯;", "(,⟦•╺•⟧;)", "(,⟦-╻-⟧ z;)" })[stage]
-      pose(view, spot, bed, spot.x - 2)
+      local saved = memory.pocket or s.bedding
+      if saved and stage == 1 then bed = "⟦^╸^⟧╯" .. saved end
+      if pose(view, spot, bed, spot.x - 2) then
+        spot.on_draw = function()
+          s.nest_visible = true
+          if memory.pocket then s.bedding, memory.pocket = memory.pocket, nil end
+        end
+      end
     end
-    if age <= sleep then return end
-    local cycle = math.floor((age - sleep) / 14000)
-    if s.dream ~= cycle then s.dream, s.bad = cycle, M.chance(6) end
-    local frame = math.floor((age - sleep) % 14000 / 700)
+    if not frame then return end
     if frame >= 2 and frame <= 10 then
       prop(spot, ({ "(✓)", "(><>)", "((•))" })[math.floor((frame - 2) / 3) + 1], -7)
     elseif s.bad and frame == 11 then
       prop(spot, "(build ✗)", -11)
-    elseif s.bad and frame == 12 then
-      pose(view, spot, "⟦°╹°⟧!")
     end
   end
 end
@@ -161,6 +230,7 @@ end
 
 function M.pose(memory, view, spot, t, sleep)
   local s = memory.scene
+  if not spot or spot.clickable or spot.name ~= "sleep" then s.nest_visible = nil end
   if not spot or spot.clickable then return end
   if spot.name == "think" then
     if not s.pace then s.pace, s.slip = t, M.chance(4) end
@@ -175,7 +245,7 @@ function M.pose(memory, view, spot, t, sleep)
   elseif spot.name == "work" then
     work(s, view, spot, t)
   elseif spot.name == "rest" or spot.name == "sleep" then
-    idle(s, view, spot, t, t - memory.still, sleep)
+    idle(memory, view, spot, t, t - memory.still, sleep)
   elseif spot.name ~= "cheer" then
     s.toss, s.scatter = nil, nil
     return

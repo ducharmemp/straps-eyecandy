@@ -609,11 +609,29 @@ current window, when that session is not a subagent's:
     nothing is running        it rests, and sleeps after 30 seconds; it cheers
                               first when a run ended without an error
 
+When a path is clear, Cinch walks one row at a time. If the destination
+row changes mid-walk, Cinch turns from its current position. At rest it blinks
+about once every four seconds. On a long run across a line, Cinch may slow
+down and sweat before it catches its second wind and picks up speed.
+At the end of that run it pants and wipes its brow. A sharp turn at speed
+can send it skidding two cells before it turns around.
+
+After three failed calls in a row, a successful retry can make Cinch smile
+and then cheer as it finishes sewing. Long file reads bring out its glasses.
+While waiting for permission, it may tap its foot, check its watch and look
+toward the cursor. Narrow the window to squash Cinch or widen it to see
+it stretch.
+
 After a cheer, Cinch may chase a spark from an edit or sprint along the
 strap, skid and walk back. While thinking, it can slip, swing from one hand
 and climb back up. During a long command it may fish. When several calls
 run together, papers pile up. Cinch tosses them when the last call ends.
-Subagents run out and try to high-five Cinch on return. Some miss.
+Subagents run out and try to high-five Cinch on return. Some miss. A loop
+may stay after a high five. Cinch waves it away, then lets it sit nearby.
+
+At rest, Cinch may sneeze hard enough to slide back a few cells. Sometimes
+the sneeze passes. Cinch may pocket a semicolon and use it in a later nest.
+Before sleep it can nod off, start awake and try to keep its eyes open.
 
 Move the cursor near a resting Cinch to see it look, scoot away or follow.
 Before sleep it may gather punctuation into a nest. Work scatters the nest.

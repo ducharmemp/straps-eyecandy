@@ -68,6 +68,21 @@ describe("Cinch during travel", function()
         greeting.child.row == greeting.main.row, greeting.child.col - greeting.main.col - greeting.main.width, fading.text, gone })
   end)
 
+  it("shoos a lingering loop, welcomes it back and lets it fade", function()
+    start()
+    frame(2000)
+    c.lua([[
+      require("straps_eyecandy.critter_scenes").chance = function(n) return n == 6 end
+      _G.kids = {}
+    ]])
+    frame(0)
+    c.lua([[require("straps_eyecandy.critter_scenes").chance = function() return false end]])
+    local five, shoo, back, settled = frame(225).child, frame(225).child, frame(300).child, frame(250)
+    local fading, gone = frame(750).child, frame(50).child
+    assert.are.same({ "╯✦╰(^)", "╯» (°)", "╮ (•)", "╰♥(^)", true, 1, "·", true },
+      { five.text, shoo.text, back.text, settled.child.text, settled.child.row == settled.main.row,
+        settled.child.col - settled.main.col - settled.main.width, fading.text, gone == nil })
+  end)
   it("keeps a missed high five beside the moving parent", function()
     start()
     local first = travel()

@@ -76,11 +76,16 @@ describe("Cinch antics", function()
     start({ 140, 40 })
     talk()
     c.lua([[require("straps_eyecandy.critter_scenes").chance = function() return true end]])
-    step(0)
+    step(33, 45)
   end
   local function frame(ms)
     return c.lua([[
-      _G.clock = _G.clock + ...
+      local target = _G.clock + ...
+      while _G.clock + 33 < target do
+        _G.clock = _G.clock + 33
+        _G.critter.frame()
+      end
+      _G.clock = target
       _G.critter.frame()
       vim.cmd("redraw")
       local out = {}
@@ -97,6 +102,120 @@ describe("Cinch antics", function()
     c.lua([[_G.busy = false vim.b[_G.s].straps_run_reason = "ok"]])
     frame(0)
   end
+  it("starts a successful retry with a cautious smile before cheering", function()
+    ready()
+    c.lua([[_G.busy = true
+      for i, tool in ipairs({ "bash", "read_file", "bash" }) do _G.use(tostring(i), tool) _G.done(tostring(i), true) end]])
+    frame(0)
+    c.lua([[_G.use("ok", "bash") _G.done("ok")]])
+    frame(500)
+    c.lua([[_G.use("read", "read_file") _G.done("read")]])
+    frame(0)
+    local smile, cheer = frame(600), frame(600)
+    local after = frame(700)
+    assert.are.same({ "⟦·ᴗ·⟧", true, "⟦•╸•══⟧" }, { smile.main, cheer.main:find("⟦^╹^⟧", 1, true) ~= nil, after.main })
+  end)
+  it("skids before reversing motion at speed", function()
+    ready()
+    c.lua([[require("straps_eyecandy.critter_scenes").pose = function(_, _, spot) spot.x = _G.target end _G.target = 20]])
+    frame(264)
+    local before = main().col
+    c.lua([[_G.target = 80]])
+    local slide = frame(99)
+    local drift = main().col - before
+    frame(330)
+    assert.are.same({ "⟦═•╸•⟧╶", -2, true }, { slide.main, drift, main().col > before })
+  end)
+  it("pants and wipes its brow after second wind motion", function()
+    ready()
+    c.lua([[require("straps_eyecandy.critter_scenes").pose = function(_, _, spot) spot.x = 9 end]])
+    local faces = {}
+    for _ = 1, 90 do faces[frame(33).main] = true end
+    assert.are.same({ true, true, true }, { faces["⟦>╻<⟧"], faces["⟦-°-⟧"], faces["⟦-╹-⟧╯"] })
+  end)
+  it("shows second wind motion on the way to a tool", function()
+    ready()
+    c.lua([[require("straps_eyecandy.critter_scenes").chance = function(n) return n == 12 end
+      _G.busy = true _G.use("a", "bash")]])
+    c.settle(150)
+    local sweat = false
+    for _ = 1, 80 do
+      local text = frame(33).main
+      if text == "⟦>╻<⟧˙" then sweat = true end
+    end
+    assert.is_true(sweat)
+  end)
+  for _, mode in ipairs({ "tired", "skip", "short", "interrupt" }) do
+    it("times second wind motion: " .. mode, function()
+      ready()
+      local result = c.lua([[
+        local mode = ...
+        local scenes = require("straps_eyecandy.critter_scenes")
+        local rolls, swept, cols = 0, {}, {}
+        scenes.chance = function(n)
+          if n == 12 then rolls = rolls + 1 return mode ~= "skip" end
+          return false
+        end
+        local target = mode == "short" and 45 or 9
+        local pose = scenes.pose
+        scenes.pose = function(memory, view, spot, t, sleep)
+          spot.x = target
+          if mode == "interrupt" and #cols >= 16 then
+            spot.name, memory.scene.pile, memory.scene.toss = "work", t, nil
+            pose(memory, view, spot, t, sleep)
+          end
+        end
+        local interrupted = false
+        for i = 1, 60 do
+          _G.clock = _G.clock + 33
+          _G.critter.frame()
+          local ns = vim.api.nvim_get_namespaces().straps_eyecandy_critter
+          local mark = vim.api.nvim_buf_get_extmarks(_G.s, ns, 0, -1, {details = true})[1]
+          local text = mark[4].virt_text[1][1]
+          cols[i] = mark[4].virt_text_win_col
+          if text == "⟦>╻<⟧˙" or text == "⟦-╻-⟧;" then swept[text] = true end
+          if i == 17 then interrupted = text == "⟦•╸•⟧▤" end
+        end
+        return { rolls, vim.tbl_count(swept), interrupted, cols[1] - cols[6], cols[16] - cols[21], cols[34] - cols[39], cols[60] }]], mode)
+      local expected = {
+        tired = { 1, 2, false, 12, 4, 12, 8 }, skip = { 1, 0, false, 12, 12, 0, 8 },
+        short = { 0, 0, false, 12, 0, 0, 44 }, interrupt = { 1, 2, true, 12, 12, 0, 8 },
+      }
+      assert.are.same(expected[mode], result)
+    end)
+  end
+  for _, tool in ipairs({ "edit_file", "bash" }) do
+    it("keeps celebration motion continuous after " .. tool, function()
+      ready()
+      c.lua([[_G.busy = true _G.use("a", ...)]], tool)
+      frame(0)
+      c.lua([[_G.done("a")]])
+      frame(1500)
+      finish()
+      local travel = c.lua([[
+        local elapsed, previous, origin, far, jump = 0, nil, nil, 0, 0
+        repeat
+          local delay = _G.critter.frame()
+          for _, sprite in ipairs(_G.critter.sprites()) do
+            if sprite.key == "main" and elapsed >= 1600 then
+              origin = origin or sprite.col
+              far = math.max(far, origin - sprite.col)
+              jump = math.max(jump, math.abs(sprite.col - (previous or sprite.col)))
+              previous = sprite.col
+            end
+          end
+          _G.clock, elapsed = _G.clock + delay, elapsed + delay
+        until elapsed > 4100
+        return { jump, far, previous - origin }]])
+      assert.is_true(travel[1] <= 3 and travel[2] >= 8 and travel[3] == 1, vim.inspect(travel))
+    end)
+  end
+  it("spaces resting blinks apart between bouts of motion", function()
+    ready()
+    local blinks = 0
+    for _ = 1, 20 do if frame(180).main == "⟦-╸-⟧" then blinks = blinks + 1 end end
+    assert.are.equal(1, blinks)
+  end)
   it("chases an edit spark after cheering and clears the prop on interruption", function()
     ready()
     c.lua([[_G.busy = true _G.use("e", "edit_file")]])
@@ -159,13 +278,34 @@ describe("Cinch antics", function()
     assert.are.same({ "⟦•╸•⟧╱─┐", "⟦^╹^⟧╯;", true, "▤▤⟦• •⟧▤▤", "▤ ˙ ▤", "⟦•╸•⟧╱─┐" },
       { cast.main, catch.main, fresh.main:find("⟦•╺•⟧", 1, true) ~= nil, pile.main, toss.prop, replacement.main })
   end)
+  it("keeps the semicolon when work interrupts the walk to a nest", function()
+    ready()
+    frame(23990 - c.lua([[return _G.clock]]))
+    c.lua([[local scenes = require("straps_eyecandy.critter_scenes")
+      local pose = scenes.pose
+      scenes.pose = function(memory, view, spot, t, sleep)
+        pose(memory, view, spot, t, sleep)
+        if spot and spot.on_draw then
+          _G.destination = spot.lnum
+          spot.lnum, spot.up = view.top, 0
+          scenes.pose = pose
+        end
+      end]])
+    local walk = frame(33)
+    c.lua([[_G.busy = true]])
+    frame(0)
+    c.lua([[require("straps_eyecandy.critter_scenes").chance = function(n) return n == 3 end]])
+    finish()
+    local next_nest = frame(24500)
+    assert.are.same({ true, "✦", "⟦^╸^⟧╯;" }, { c.lua([[return _G.destination ~= nil]]), walk.main, next_nest.main })
+  end)
   it("builds a nest, dreams, wakes and scatters the nest", function()
     ready()
-    local gather, bed, dream, bad, wake = frame(24500), frame(6000), frame(1400), frame(6000), frame(600)
+    local gather, bed, dream, bad, wake = frame(24500 - c.lua([[return _G.clock]])), frame(6000), frame(1400), frame(6000), frame(600)
     c.lua([[_G.busy = true]])
     frame(0)
     local scattered = frame(650)
-    assert.are.same({ "⟦•╸•⟧╯,", "(,⟦-╻-⟧ z;)", "(✓)", "(build ✗)", "⟦°╹°⟧!", ", ; )" },
+    assert.are.same({ "⟦^╸^⟧╯;", "(,⟦-╻-⟧ z;)", "(✓)", "(build ✗)", "⟦°╹°⟧!", ", ; )" },
       { gather.main, bed.main, dream.prop, bad.prop, wake.main, scattered.prop })
   end)
   it("reacts to a moving cursor without a layout refresh", function()
@@ -399,6 +539,26 @@ describe("Cinch in the session", function()
     step(1800)
     assert.are.equal("rest", main().name)
   end)
+  for _, mode in ipairs({ "delayed", "redirected" }) do
+    it("keeps " .. mode .. " motion on adjacent rows", function()
+      start()
+      talk()
+      c.lua([[_G.busy = true]])
+      settle()
+      local origin = main().row
+      c.lua([[_G.say("assistant", ("line\n"):rep(8)) _G.use("a", "bash")]])
+      c.settle(150)
+      local previous, jump, far = origin, 0, 0
+      for i = 1, 100 do
+        if i == 12 and mode == "redirected" then c.lua([[_G.done("a")]]) end
+        step(i == 12 and mode == "delayed" and 500 or 33)
+        local row = main().row
+        jump, far, previous = math.max(jump, math.abs(row - previous)), math.max(far, row - origin), row
+      end
+      local arrived = mode == "redirected" and previous == origin + 2 or mode == "delayed" and previous > origin + 4
+      assert.is_true(jump <= 1 and far > 2 and arrived, vim.inspect({ jump, far, previous, origin }))
+    end)
+  end
   it("walks from one place to the next", function()
     start()
     talk()
