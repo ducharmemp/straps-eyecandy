@@ -500,15 +500,15 @@ function Game:ignore_keys()
     if told then vim.schedule(function() api.nvim_echo({ { "" } }, false, {}) end) end
   end
   vim.on_key(function(key_code, typed)
+    if api.nvim_get_mode().mode:find("^rm?$") then
+      quiet, since = 0, vim.uv.hrtime()
+      return
+    end
     if vim.uv.hrtime() - since > LIMIT_MS * 1e6 then
       release()
       return fn.keytrans(typed) == LAST_KEY and "" or nil
     end
     if key_code == "\3" then return end
-    if api.nvim_get_mode().mode:find("^rm?$") then
-      quiet = 0
-      return
-    end
     local key = fn.keytrans(typed)
     if key == "" or key == "<MouseMove>" then return "" end
     asked = false
@@ -525,6 +525,10 @@ function Game:ignore_keys()
     local now = vim.uv.hrtime()
     if timer:is_closing() or now - beat < BEAT_MS * 5e5 then return end
     beat = now
+    if api.nvim_get_mode().mode:find("^rm?$") then
+      quiet, asked, since = 0, false, now
+      return
+    end
     quiet = quiet + BEAT_MS
     if quiet < QUIET_MS or asked then return end
     asked = true

@@ -208,7 +208,7 @@ describe("signing in from home", function()
     assert.are.same({ "ChatGPT subscription", "Anthropic API key", "OpenAI API key", "llama.cpp server you run at http://127.0.0.1:8080" },
       c.lua([[return _G.offered]]))
     assert.are.equal("anthropic", provider())
-    assert.is_false(vim.rpcrequest(c.job, "nvim_get_mode").blocking)
+    assert.is_false(c.waits_for_key())
   end)
   it("switches to Anthropic from another provider, and writes no choice for the provider in use", function()
     home()

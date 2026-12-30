@@ -68,6 +68,11 @@ function H.child(opts, size, args, real_provider)
     return value
   end
 
+  function child.waits_for_key()
+    local mode = vim.rpcrequest(child.job, "nvim_get_mode")
+    return mode.blocking or mode.mode:find("^r") ~= nil
+  end
+
   function child.settle(ms)
     vim.wait(ms or 120, function() return false end, 10)
   end
@@ -135,8 +140,7 @@ function H.child(opts, size, args, real_provider)
   function child.session()
     child.lua([[vim.cmd("Straps") vim.cmd("only") _G.s = vim.api.nvim_get_current_buf()]])
     child.flush()
-    local mode = vim.rpcrequest(child.job, "nvim_get_mode")
-    assert(not mode.blocking, "opening a session blocked input in mode " .. mode.mode)
+    assert(not child.waits_for_key(), "opening a session blocked input")
   end
 
   function child.transcript()

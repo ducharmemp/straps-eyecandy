@@ -14,6 +14,7 @@ local function start()
     loop.running = function(buf) return buf == _G.s end
     loop.running_sessions = function() return _G.kids end
     _G.state.append(_G.s, "user", nil, "question")
+    vim.api.nvim_win_set_cursor(0, { _G.state.transcript_end(_G.s), 0 })
     _G.state.append(_G.s, "assistant", nil, "answer")
     _G.kid = _G.state.new_session({})
     vim.b[_G.kid].straps_parent = _G.s

@@ -206,7 +206,9 @@ the home screen again.
     needs you: `gy` answers. When a question or a permission dialog opens
     during play, keys other than Ctrl-C are ignored until you have pressed
     none for 0.7 seconds, or for 5 seconds at most, so that a key meant for
-    the goose does not answer it.
+    the goose does not answer it. While Neovim shows a message that waits for
+    a key, keys go to that message, and both times start again when it
+    closes.
     <Tab> hides the to-do list and `q` leaves.
     Inspired by "Untitled Goose Game" by House House. See |:StrapsEgg|.
 
@@ -287,6 +289,11 @@ back text you deleted, and "Edit an old message" lets `u` remove text you
 added. To type in old messages, choose "Edit an old message" in the menu.
 
                                                 *straps_eyecandy.statusline()*
+The statusline shows seconds in the current phase. Each serial tool starts
+at zero after its permission check. A `parallel batch` includes permission
+checks in its time. With older Straps versions that lack `phase_seconds`,
+the statusline shows seconds since the run began.
+
 Custom statusline ~
 The extension leaves a custom statusline alone. Add its buttons with: >vim
     %{%v:lua.require'straps_eyecandy'.statusline()%}
@@ -320,7 +327,11 @@ and your message header show what Cinch is doing. When several effects apply
 to one header, one is picked at random and kept until the list of possible
 effects changes. No effect covers a result. The `⟧` buckle stays open during
 a run whatever the effect, and flashes when it closes. A session with less
-than 52 columns for text gets no moving effects, and its buckle stays closed.
+than 52 columns for text in a window of the current tab page gets no moving
+effects, and its buckle stays closed. Cinch's headers and the draft
+header fit the narrowest window that shows the session in the current tab
+page, and fit again when you enter a tab. A session that no window of the
+current tab page shows is drawn as for 52 columns.
 
 slack, taut ~
     `⟦ Cinch   ═▔▔▔══▁▁▁══`
@@ -501,8 +512,8 @@ area and leaves the buffer unmodified.
   location list you built in that window stays.
 - Since you left: the `── since you left ──` divider marks what arrives
   after you leave a pane you entered.
-- Width: a narrow pane narrows the waiting line and headers in that
-  subagent's other windows.
+- Width: a narrow pane narrows the waiting line in that subagent's other
+  windows, and its headers in the other windows of the same tab page.
 - Winbar: a pane shows the session winbar until you enter it and leave it;
   after that, its session text fills that row, as in any Straps split.
 

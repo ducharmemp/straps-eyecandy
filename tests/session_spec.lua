@@ -187,6 +187,47 @@ describe("statusline", function()
       assert(c.see("[Review gy]"), table.concat(c.screen(), "\n"))
     end)
   end
+  it("leaves out one part at a time as the width falls, the least needed part first", function()
+    start({}, { 140, 24 })
+    c.lua([[vim.b[_G.s].straps_usage = { input_billed = 150000 }]])
+    local function shown(width)
+      return c.lua([[return vim.api.nvim_eval_statusline(
+        (require("straps_eyecandy.statusline").build(_G.s, ..., true):gsub("%%=", "")), { maxwidth = 999 }).str]], width)
+    end
+    local parts = { "g? for keys", "75% context", "press i to type", "[Menu F2]", "[Send Enter]" }
+    for i, least in ipairs({ 88, 76, 53, 37, 27 }) do
+      for at = i, #parts do assert(shown(least):find(parts[at], 1, true), least .. ": " .. shown(least)) end
+      assert.is_nil(shown(least - 1):find(parts[i], 1, true), least - 1 .. ": " .. shown(least - 1))
+    end
+    assert(shown(1):find("COMMANDS", 1, true), shown(1))
+  end)
+  it("shows the current tool's seconds without the run clock", function()
+    start({ animate = false }, { 140, 24 })
+    local shown = c.lua([[require("straps_eyecandy.session").running = function() return true end
+      require("straps.ui").progress_info = function() return { phase = "run_tests", seconds = 7000, phase_seconds = 3 } end
+      return vim.api.nvim_eval_statusline(require("straps_eyecandy.statusline").build(_G.s, 140, true), { maxwidth = 140 }).str]])
+    assert.are.equal("run_tests 3s", shown:match("run_tests.-%d+s"))
+    assert.is_nil(shown:find("7000s", 1, true))
+  end)
+  it("leaves out the last part of a rank first and every part of that rank before a part of the next", function()
+    start({ animate = false }, { 140, 24 })
+    c.lua([[vim.b[_G.s].straps_usage = { input_billed = 150000 }
+      require("straps_eyecandy.session").running = function() return true end
+      require("straps.ui").progress_info = function() return { phase = "thinking", seconds = 3, silent = 5, turn = 1, max = 50 } end]])
+    local function shown(width)
+      return c.lua([[return vim.api.nvim_eval_statusline(
+        (require("straps_eyecandy.statusline").build(_G.s, ..., true):gsub("%%=", "|")), { maxwidth = 999 }).str]], width)
+    end
+    local left = " ⟦ WORKING ⟧ [Stop] [Add a note] [Menu F2] |"
+    assert.are.equal(left .. "thinking 3s silent 5s turn 1/50 ∘∘∘∘∘∘∘●∘∘ 75% context ", shown(98))
+    assert.are.equal(left .. "thinking 3s silent 5s ∘∘∘∘∘∘∘●∘∘ 75% context ", shown(97))
+    assert.are.equal(left .. "thinking 3s silent 5s ∘∘∘∘∘∘∘●∘∘ 75% context ", shown(88))
+    assert.are.equal(left .. "thinking 3s ∘∘∘∘∘∘∘●∘∘ 75% context ", shown(87))
+    assert.are.equal(left, shown(43))
+    assert.are.equal(" ⟦ WORKING ⟧ [Stop] [Add a note] |", shown(42))
+    assert.are.equal(" ⟦ WORKING ⟧ [Stop] [Add a note] |", shown(33))
+    assert.are.equal(" ⟦ WORKING ⟧ [Stop] |", shown(32))
+  end)
   it("shows a whole-number percent and its color", function()
     start({}, { 140, 24 })
     local cases = {
@@ -306,6 +347,58 @@ describe("statusline", function()
     c.settle(700)
     assert(c.find("thinking"), table.concat(c.screen(), "\n"))
     assert.are.equal(0, inline())
+  end)
+  it("answers repeated progress questions without a statusline redraw for each", function()
+    start({}, { 120, 24 })
+    c.lua([=[_G.hold = true]=])
+    c.input("ihello<C-s>")
+    c.settle(300)
+    local redraws = c.lua([=[
+      local count, meta = 0, getmetatable(vim.cmd)
+      local call = meta.__call
+      meta.__call = function(self, cmd, ...)
+        if cmd == "redrawstatus!" then count = count + 1 end
+        return call(self, cmd, ...)
+      end
+      vim.uv.sleep(require("straps_eyecandy.ticker").INTERVAL + 10)
+      for _ = 1, 20 do require("straps.ui").apply_render(_G.s) end
+      meta.__call = call
+      return count
+    ]=])
+    assert(redraws >= 1 and redraws <= 2, redraws)
+    assert.are.equal(0, inline())
+  end)
+  it("redraws the statusline for each progress event", function()
+    start({ animate = false }, { 120, 24 })
+    c.lua([=[_G.hold = true]=])
+    c.input("ihello<C-s>")
+    c.settle(300)
+    assert.are.equal(2, c.lua([=[
+      local meta, count = getmetatable(vim.cmd), 0
+      local call = meta.__call
+      meta.__call = function(self, cmd, ...)
+        if cmd == "redrawstatus!" then count = count + 1 end
+        return call(self, cmd, ...)
+      end
+      require("straps_eyecandy.statusline").progress(_G.s, { type = "tool", name = "bash" })
+      require("straps_eyecandy.statusline").progress(_G.s, { type = "tool_done", name = "bash" })
+      meta.__call = call
+      return count
+    ]=]))
+  end)
+  it("keeps a second session's first progress out of the transcript while another session runs", function()
+    start({}, { 120, 24 })
+    c.lua([=[_G.hold = true]=])
+    c.input("ihello<C-s>")
+    c.lua([=[_G.other = require("straps.state").new_session({}) vim.cmd("vsplit") vim.cmd("buffer " .. _G.other)]=])
+    c.settle(300)
+    assert.are.equal(0, c.lua([=[
+      local loop = require("straps.loop")
+      local running = loop.running
+      loop.running = function(buf) return buf == _G.other or running(buf) end
+      require("straps_eyecandy.statusline").progress(_G.other, { type = "thinking", turn = 1, max = 5 })
+      return #vim.api.nvim_buf_get_extmarks(_G.other, vim.api.nvim_create_namespace("straps_progress"), 0, -1, {})
+    ]=]))
   end)
   it("statusline = false keeps run progress in the transcript until the documented expression shows it", function()
     start({ statusline = false }, { 120, 24 })
@@ -522,14 +615,14 @@ describe("statusline", function()
   end)
   it("health reports the headers and the statusline", function()
     start()
-    c.lua([[vim.cmd("checkhealth straps_eyecandy")]])
+    c.lua([[vim.cmd("checkhealth straps_eyecandy") vim.wait(5000, function() return vim.bo.filetype == "checkhealth" end, 5)]])
     local text = c.lua([[return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
     assert(text:find("strap headers are active", 1, true) and text:find("statusline buttons are active", 1, true), text)
   end)
   it("health says what the critter, the compaction and the rope need", function()
     start({ critter = true })
     local function health()
-      return c.lua([[vim.cmd("checkhealth straps_eyecandy")
+      return c.lua([[vim.cmd("checkhealth straps_eyecandy") vim.wait(5000, function() return vim.bo.filetype == "checkhealth" end, 5)
         local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
         vim.cmd("bwipeout!")
         return text]])
@@ -545,6 +638,7 @@ describe("statusline", function()
     local function health(setup)
       return c.lua(setup .. [[
         vim.cmd("checkhealth straps_eyecandy")
+        vim.wait(5000, function() return vim.bo.filetype == "checkhealth" end, 5)
         local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
         vim.cmd("bwipeout!")
         return text

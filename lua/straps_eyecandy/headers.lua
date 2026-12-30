@@ -9,6 +9,7 @@ local WIDTH, WIDEST = 52, 80
 M.WIDTH, M.WIDEST = WIDTH, WIDEST
 local records = {}
 local registered, watching
+local viewed_tab
 
 local roles = {
   StrapsRoleUser = { kind = "You", char = "━" },
@@ -23,21 +24,42 @@ local function parts_of(info, chunks)
   local suffix = ""
   for i = 3, #chunks - 1 do suffix = suffix .. chunks[i][1] end
   local draft = info.kind == "draft"
-  if draft then
-    suffix = " type your message here" .. (config.values.keys and " · F2 menu" or "")
-  elseif suffix ~= "" then
-    suffix = suffix:gsub("^ · ", " ")
-  end
+  if not draft and suffix ~= "" then suffix = suffix:gsub("^ · ", " ") end
   return { role = role, label = chunks[2][1], suffix = suffix, draft = draft }
+end
+
+local function record_tab()
+  viewed_tab = api.nvim_get_current_tabpage()
+end
+
+local function viewed_wins(buf)
+  local wins = {}
+  for _, win in ipairs(api.nvim_tabpage_list_wins(viewed_tab and api.nvim_tabpage_is_valid(viewed_tab) and viewed_tab or 0)) do
+    if api.nvim_win_get_buf(win) == buf then wins[#wins + 1] = win end
+  end
+  return wins
 end
 
 local function room(buf)
   local least
-  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+  for _, win in ipairs(viewed_wins(buf)) do
     local info = vim.fn.getwininfo(win)[1]
     least = math.min(least or math.huge, info.width - info.textoff)
   end
   return least or WIDTH
+end
+
+local function displayed_spans(buf)
+  local spans = {}
+  for _, win in ipairs(viewed_wins(buf)) do spans[#spans + 1] = { vim.fn.line("w0", win) - 1, vim.fn.line("w$", win) - 1 } end
+  return spans
+end
+
+local function displayed(spans, row)
+  for _, span in ipairs(spans) do
+    if row >= span[1] and row <= span[2] then return true end
+  end
+  return false
 end
 
 local function stub(entry)
@@ -73,7 +95,7 @@ local function build(buf, entry, available)
   local out = shade(0, 4)
   out[#out + 1] = { label, effect and effect.flashing and "StrapsEyecandyWorking" or highlights.gradient(role.kind, 1) }
   local used = 4 + vim.fn.strdisplaywidth(label)
-  local suffix = entry.suffix
+  local suffix = entry.draft and " type your message here" .. (config.values.keys and " · F2 menu" or "") or entry.suffix
   if entry.exchange then suffix = suffix:gsub("^ %d+ calls?", ""):gsub("^ · ", " ") end
   local failures = effects.failure_count(effect and effect.results)
   if failures ~= "" then
@@ -132,9 +154,15 @@ local function header(info, chunks, handle)
     record.entries[row] = nil
     return stub(entry)
   end
-  chunks = build(buf, entry, (entry.draft or entry.exchange) and room(buf) or WIDTH)
+  local prior = record.entries[row]
+  if prior then entry.built_at = prior.built_at end
+  if prior and prior.built_chunks then
+    chunks, entry.smooth = prior.built_chunks, prior.smooth
+  else
+    chunks = build(buf, entry, (entry.draft or entry.exchange) and room(buf) or WIDTH)
+  end
   if entry.draft or entry.exchange then
-    entry.handle = handle
+    entry.handle, entry.drawn_chunks = handle, chunks
     record.entries[row] = entry
   else
     record.entries[row] = nil
@@ -158,14 +186,32 @@ local function advance(buf, entries)
   end
 end
 
-local function redraw(entries, every)
+local function draw(buf, entries, row, skipping)
+  local entry = entries[row]
+  local built, chunks
+  if skipping then built, chunks = pcall(build, buf, entry, room(buf)) end
+  if built and vim.deep_equal(entry.drawn_chunks, chunks) then return entry.smooth == true end
+  entry.built_chunks, entry.drawn_chunks = built and chunks or nil, nil
+  if not entry.handle:redraw() then
+    entries[row] = nil
+    return false
+  end
+  return entries[row] ~= nil and entries[row].smooth == true
+end
+
+local function redraw(buf, entries, every, spans, postponed)
   local more = false
+  local skipping = not every and config.values.headers
+  local now = effects.now()
   for row, entry in pairs(entries) do
     if every or entry.draft or entry.exchange.last then
-      if not entry.handle:redraw() then
-        entries[row] = nil
-      elseif entries[row] and entries[row].smooth then
-        more = true
+      local since = now - (entry.built_at or -math.huge)
+      if spans and config.values.headers and not displayed(spans, row) and since >= 0 and since < ticker.INTERVAL then
+        postponed[#postponed + 1] = { buf = buf, entries = entries, row = row }
+        more = more or entry.smooth == true
+      else
+        entry.built_at = now
+        more = draw(buf, entries, row, skipping) or more
       end
     end
   end
@@ -173,19 +219,26 @@ local function redraw(entries, every)
 end
 
 function M.frame(buf, every)
+  record_tab()
   local entries = current(buf)
   if not entries then return end
   session.within_frame(function()
     advance(buf, entries)
-    redraw(entries, every)
+    redraw(buf, entries, every)
   end)
 end
 
-local function smooth_frames()
-  local more = false
+local function smooth_frames(only)
+  record_tab()
+  local more, postponed = false, {}
   for buf in pairs(records) do
-    local entries = current(buf)
-    if entries and effects.on_screen(buf) then more = redraw(entries) or more end
+    local entries = (not only or only[buf]) and current(buf)
+    local spans = entries and displayed_spans(buf)
+    if spans and #spans > 0 then more = redraw(buf, entries, false, spans, postponed) or more end
+  end
+  if only or more and config.values.animate then return more end
+  for _, late in ipairs(postponed) do
+    if late.entries[late.row] then more = draw(late.buf, late.entries, late.row, config.values.headers) or more end
   end
   return more
 end
@@ -208,18 +261,20 @@ local function watch_answers()
 end
 
 function M.frames(every)
+  record_tab()
   session.within_frame(function()
     for buf in pairs(records) do
       local entries = current(buf)
       if entries then
         advance(buf, entries)
-        if #vim.fn.win_findbuf(buf) > 0 then redraw(entries, every) end
+        if #vim.fn.win_findbuf(buf) > 0 then redraw(buf, entries, every) end
       end
     end
   end)
 end
 
 local function watch()
+  record_tab()
   local group = api.nvim_create_augroup("StrapsEyecandyHeaders", { clear = true })
   local function on(events, pattern, callback)
     api.nvim_create_autocmd(events, { group = group, pattern = pattern, callback = callback })
@@ -229,6 +284,10 @@ local function watch()
     if effects.moving() then ticker.wake() end
   end
   on({ "WinResized", "WinClosed" }, nil, later)
+  on("TabEnter", nil, function()
+    record_tab()
+    later()
+  end)
   on("OptionSet", { "number", "relativenumber", "numberwidth", "signcolumn", "foldcolumn" }, later)
   on("BufWinEnter", nil, function(ev)
     if not session.is(ev.buf) then return later() end
@@ -240,6 +299,14 @@ local function watch()
     if not session.is(ev.buf) then return end
     effects.start_idle(ev.buf)
     M.frame(ev.buf)
+  end)
+  on("WinScrolled", nil, function()
+    local scrolled = {}
+    for id in pairs(vim.v.event) do
+      local win = tonumber(id)
+      if win and api.nvim_win_is_valid(win) then scrolled[api.nvim_win_get_buf(win)] = true end
+    end
+    session.within_frame(function() smooth_frames(scrolled) end)
   end)
   on("BufHidden", nil, function(ev) effects.clear_idle(ev.buf) end)
   on("BufWipeout", nil, function(ev)

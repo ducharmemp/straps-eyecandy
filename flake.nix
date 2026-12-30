@@ -6,12 +6,16 @@
     straps.url = "git+https://github.com/ducharmemp/straps";
     straps.inputs.nixpkgs.follows = "nixpkgs";
     straps-render = { url = "github:ducharmemp/straps-render.nvim"; flake = false; };
+    neovim-nightly-overlay.url = "github:nix-community/neovim-nightly-overlay";
   };
 
-  outputs = { self, nixpkgs, straps, straps-render }:
+  outputs = { self, nixpkgs, straps, straps-render, ... }@inputs:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      nightlyPackages = system: inputs.neovim-nightly-overlay.inputs.nixpkgs.legacyPackages.${system}.extend (_: _: {
+        neovim-unwrapped = inputs.neovim-nightly-overlay.packages.${system}.default;
+      });
 
       mkRenderer = pkgs: pkgs.vimUtils.buildVimPlugin {
         pname = "straps-render.nvim";
@@ -84,31 +88,39 @@
         default = straps-eyecandy;
       };
 
-      checks = forAllSystems (pkgs: {
-        tests = pkgs.stdenvNoCC.mkDerivation {
-          name = "straps-eyecandy-tests";
-          src = self;
-          nativeBuildInputs = [
-            pkgs.neovim pkgs.curl pkgs.git
-            pkgs.luajitPackages.busted pkgs.luajitPackages.nlua
-          ];
-          dontBuild = true;
-          doCheck = true;
-          checkPhase = ''
-            export HOME=$TMPDIR
-            export XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state XDG_CACHE_HOME=$TMPDIR/cache
-            export STRAPS_ROOT=${straps}
-            export STRAPS_RENDER_ROOT=${straps-render}
-            fail=0
-            for t in tests/*_spec.lua; do
-              echo "== $t"
-              busted "$t" || fail=1
-            done
-            [ "$fail" = 0 ]
-          '';
-          installPhase = "touch $out";
-        };
-      });
+      checks = nixpkgs.lib.genAttrs systems (system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          mkTests = pkgs: pkgs.stdenvNoCC.mkDerivation {
+            name = "straps-eyecandy-tests";
+            src = self;
+            nativeBuildInputs = [
+              pkgs.neovim pkgs.curl pkgs.git
+              pkgs.luajitPackages.busted pkgs.luajitPackages.nlua
+            ];
+            dontBuild = true;
+            doCheck = true;
+            checkPhase = ''
+              export HOME=$TMPDIR
+              export XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state XDG_CACHE_HOME=$TMPDIR/cache
+              export STRAPS_ROOT=${straps}
+              export STRAPS_RENDER_ROOT=${straps-render}
+              fail=0
+              for t in tests/*_spec.lua; do
+                echo "== $t"
+                busted "$t" || fail=1
+              done
+              [ "$fail" = 0 ]
+            '';
+            installPhase = "touch $out";
+          };
+        in
+        {
+          tests = mkTests pkgs;
+        }
+        // nixpkgs.lib.optionalAttrs (inputs.neovim-nightly-overlay.packages ? ${system}) {
+          tests-nightly = mkTests (nightlyPackages system);
+        });
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {

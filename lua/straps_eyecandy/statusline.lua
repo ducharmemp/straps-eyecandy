@@ -6,7 +6,8 @@ local api = vim.api
 local EXPRESSION = "%{%v:lua.require'straps_eyecandy.statusline'.render()%}"
 local stock = api.nvim_get_option_info2("statusline", {}).default
 local updating
-local shown = {}
+local shown, asked = {}, {}
+local redrawn
 
 M.SOURCE = "return function(ev, ctx)\n  return require('straps_eyecandy.statusline').progress(ctx.bufnr, ev)\nend"
 
@@ -89,7 +90,7 @@ local function progress_parts(buf)
   local read = require("straps.ui").progress_info
   local info = read and session.running(buf) and read(buf)
   if not info then return {} end
-  local text = ("%s %ds"):format(info.phase, info.seconds)
+  local text = ("%s %ds"):format(info.phase, info.phase_seconds or info.seconds)
   local parts = { { text = text, group = "StrapsEyecandyText", rank = 4, gap = 1, progress = true } }
   if info.silent and info.silent >= 2 then
     parts[2] = { text = ("silent %ds"):format(info.silent), group = "StrapsEyecandyText", rank = 8, gap = 1 }
@@ -154,10 +155,7 @@ end
 
 local function drop(parts, rank)
   for i = #parts, 1, -1 do
-    if parts[i].rank == rank then
-      table.remove(parts, i)
-      return true
-    end
+    if parts[i].rank == rank then return cells({ table.remove(parts, i) }) end
   end
 end
 
@@ -176,8 +174,13 @@ end
 
 function M.build(buf, width, focused)
   local left, right = left_parts(buf, focused), right_parts(buf)
+  local used = cells(left) + cells(right) + 1
   for rank = 8, 2, -1 do
-    while cells(left) + cells(right) + 1 > width and (drop(right, rank) or drop(left, rank)) do end
+    while used > width do
+      local freed = drop(right, rank) or drop(left, rank)
+      if not freed then break end
+      used = used - freed
+    end
   end
   for _, part in ipairs(right) do
     if part.progress then shown[buf] = vim.uv.hrtime() end
@@ -221,12 +224,22 @@ function M.reconcile()
   updating = false
 end
 
+local function redraw_all()
+  redrawn = vim.uv.hrtime()
+  shown = {}
+  pcall(vim.cmd, "redrawstatus!")
+end
+
 function M.progress(buf, ev)
   if config.values.tree then pcall(require("straps_eyecandy.timeline").event, buf, ev) end
+  asked[buf] = nil
   return require("straps.ui").progress(buf, ev, { inline = function()
-    shown[buf] = nil
-    if #vim.fn.win_findbuf(buf) == 0 then return true end
-    pcall(vim.cmd, "redrawstatus!")
+    if #vim.fn.win_findbuf(buf) == 0 then
+      shown[buf], asked[buf] = nil, nil
+      return true
+    end
+    if not asked[buf] or not redrawn or vim.uv.hrtime() - redrawn >= ticker.INTERVAL * 1e6 then redraw_all() end
+    asked[buf] = true
     return shown[buf] == nil
   end })
 end
@@ -247,7 +260,7 @@ end
 
 local function tick()
   if not config.values.statusline then return false end
-  vim.cmd.redrawstatus({ bang = true })
+  redraw_all()
   local moving = false
   for _, gauge in pairs(gauges) do moving = moving or sliding(gauge) end
   return moving or #require("straps.loop").running_sessions() > 0
@@ -261,7 +274,7 @@ function M.setup()
   api.nvim_create_autocmd("User", { group = group, pattern = "StrapsRunStart", callback = function()
     if config.values.statusline then ticker.wake() end
   end })
-  api.nvim_create_autocmd("BufWipeout", { group = group, callback = function(ev) gauges[ev.buf] = nil end })
+  api.nvim_create_autocmd("BufWipeout", { group = group, callback = function(ev) gauges[ev.buf], asked[ev.buf] = nil, nil end })
   take_progress()
   ticker.subscribe("statusline", tick)
   if config.values.statusline and #require("straps.loop").running_sessions() > 0 then ticker.wake() end

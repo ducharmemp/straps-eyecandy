@@ -34,12 +34,21 @@ local function starts_exchange(buf, block)
   local lines = api.nvim_buf_get_lines(buf, block.marker_lnum - 1, block.last_lnum, false)
   if not lines[1] then return false end
   lines[1] = lines[1]:gsub("^%%%%%[straps:.-%]%%%% ?", "")
-  local text = table.concat(lines, "\n")
-  return text:find("%S") ~= nil and require("straps.state").notice_of(text) == nil
+  for _, line in ipairs(lines) do
+    if line:find("%S") then return require("straps.state").notice_of(line) == nil end
+  end
+  return false
+end
+
+local function blank(buf, block)
+  for _, line in ipairs(api.nvim_buf_get_lines(buf, block.first_lnum - 1, block.last_lnum, false)) do
+    if line:find("%S") then return false end
+  end
+  return true
 end
 
 function M.analyze(buf)
-  local exchanges = {}
+  local exchanges, final = {}, {}
   local current
   local function begin()
     current = { index = #exchanges + 1, results = {}, rows = {}, calls = {}, open = {} }
@@ -52,12 +61,7 @@ function M.analyze(buf)
     elseif block.kind ~= "system" and not current then
       begin()
     end
-    if current and block.kind ~= "system" then
-      local body = api.nvim_buf_get_lines(buf, block.first_lnum - 1, block.last_lnum, false)
-      local waiting = block.kind == "user" or block.kind == "tool_result"
-        or block.kind == "assistant" and not table.concat(body):find("%S")
-      current.waiting = waiting
-    end
+    if current and block.kind ~= "system" then final[current] = block end
     if block.kind == "assistant" then
       current.header = block.marker_lnum
       current.rows[#current.rows + 1] = block.marker_lnum
@@ -78,6 +82,8 @@ function M.analyze(buf)
     end
   end
   for _, exchange in ipairs(exchanges) do
+    local block = final[exchange]
+    exchange.waiting = block.kind == "user" or block.kind == "tool_result" or block.kind == "assistant" and blank(buf, block)
     exchange.last = exchange == current
     exchange.quiet = exchange.waiting and next(exchange.open) == nil
   end

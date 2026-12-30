@@ -146,10 +146,11 @@ describe("tabline updates and clicks", function()
       vim.cmd("redraw")
       session.name = name
       vim.cmd("redraw")
-      return { owned = require("straps_eyecandy.tabline").owned(), mode = vim.api.nvim_get_mode() }
+      return { owned = require("straps_eyecandy.tabline").owned() }
     ]])
+    c.settle(100)
+    assert.is_false(c.waits_for_key())
     assert.is_true(out.owned)
-    assert.is_false(out.mode.blocking)
   end)
 
   it("cuts a notice by characters, not bytes", function()
