@@ -10,6 +10,11 @@ local function start(prefer, opts, size)
       return vim.tbl_contains(names, _G.prefer) and _G.prefer or names[1]
     end
     _G.freeze = function(ms) _G.clock = ms effects.now = function() return _G.clock end end
+    _G.quantized = function(color)
+      local palettes, step = require("straps_eyecandy.palette"), require("straps_eyecandy.tint").STEP
+      local red, green, blue = palettes.unpack(palettes.pack(math.floor(color / 65536), math.floor(color / 256) % 256, color % 256, step), step)
+      return red * 65536 + green * 256 + blue
+    end
     _G.add = function(id, name, result, failed)
       local state = require("straps.state")
       if result ~= "only" then state.append(_G.s, "tool_use", { id = id, name = name }, "{}") end
@@ -41,12 +46,14 @@ local function marks()
     local out = {}
     for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(_G.s, vim.api.nvim_create_namespace("straps_render"), 0, -1, { details = true })) do
       if mark[4].virt_text then
-        local text, groups = "", {}
+        local text, groups, cells = "", {}, {}
         for _, chunk in ipairs(mark[4].virt_text) do
           text = text .. chunk[1]
           groups[#groups + 1] = chunk[2]
+          local fg = vim.api.nvim_get_hl(0, { name = chunk[2], link = false }).fg or -1
+          for _, char in ipairs(vim.fn.split(chunk[1], "\\zs")) do cells[#cells + 1] = { char = char, group = chunk[2], fg = fg } end
         end
-        out[#out + 1] = { text = text, row = mark[2], groups = table.concat(groups, " ") }
+        out[#out + 1] = { text = text, row = mark[2], groups = table.concat(groups, " "), cells = cells }
       end
     end
     return out
@@ -72,6 +79,15 @@ local function at(ms)
 end
 local function count(text, piece)
   return select(2, text:gsub(piece, ""))
+end
+local function has(mark, group)
+  for _, cell in ipairs(mark.cells) do
+    if cell.group == group then return true end
+  end
+  return false
+end
+local function contrast(fg)
+  return c.lua([=[local highlights = require("straps_eyecandy.highlights") return highlights.contrast(..., select(2, highlights.normal()))]=], fg)
 end
 local function request()
   c.lua([[require("straps.dock").defer(_G.s, { mode = "deferred", present = function() end, done = function() end,
@@ -113,19 +129,53 @@ describe("result marks", function()
     assert.are.equal(2, count(cinch().text, "╪"))
     assert(cinch().text:find("⟧", 1, true))
   end)
-  it("is unbuckled during a run and flashes when the run ends", function()
+  it("is unbuckled during a run, and the closing buckle flashes with the strap turned round and fades", function()
     start()
     run()
     assert.is_nil(cinch().text:find("⟧", 1, true))
     c.lua([[_G.freeze(1000)]])
     finish()
     c.settle(300)
-    assert(cinch().text:find("⟧", 1, true))
-    assert(vim.endswith(cinch().groups, "Cinch1"), cinch().groups)
-    assert(cinch().groups:find("Working", 1, true))
+    local lit = cinch()
+    assert(lit.text:find("⟧", 1, true))
+    local expected = c.lua([=[
+      local highlights, tint = require("straps_eyecandy.highlights"), require("straps_eyecandy.tint")
+      local first, last = highlights.fine_color("Cinch", 0), highlights.fine_color("Cinch", 1)
+      return { strap = _G.quantized(tint.toward(last, 0.6)), label = _G.quantized((highlights.normal())),
+        later = _G.quantized(tint.toward(highlights.mix(first, last, 0.25), 0.15)), rest = first }]=])
+    assert.are.equal(expected.strap, lit.cells[1].fg)
+    assert.are.equal(expected.label, lit.cells[5].fg)
+    at(1300)
+    assert.are.equal(expected.later, cinch().cells[1].fg)
+    assert(cinch().cells[5].fg ~= expected.label and cinch().cells[5].fg ~= expected.rest)
+    c.settle(100)
+    hold_redraws()
+    fast_redraw(1333)
+    assert(cinch().cells[1].fg ~= expected.later)
     at(1700)
-    assert.is_nil(cinch().groups:find("Working", 1, true))
-    assert(vim.endswith(cinch().groups, "Cinch8"), cinch().groups)
+    local rested = cinch()
+    assert.is_nil(rested.groups:find("Tint", 1, true))
+    assert.are.equal("StrapsEyecandyCinchFine1", rested.cells[1].group)
+    assert.are.equal("StrapsEyecandyCinch1", rested.cells[5].group)
+    assert.are.equal("StrapsEyecandyCinchFine80", rested.cells[#rested.cells].group)
+  end)
+  it("colors = false flashes with the working label and a turned strap, and does not fade", function()
+    start(nil, { colors = false })
+    run()
+    c.lua([[_G.freeze(1000)]])
+    finish()
+    c.settle(300)
+    assert.is_false(fast_running())
+    for _, ms in ipairs({ 1000, 1500 }) do
+      at(ms)
+      local lit = cinch()
+      assert.are.equal("StrapsEyecandyWorking", lit.cells[5].group)
+      assert.are.equal("StrapsEyecandyCinchFine80", lit.cells[1].group)
+      assert.are.equal("StrapsEyecandyCinchFine1", lit.cells[#lit.cells].group)
+    end
+    at(1700)
+    assert.are.equal("StrapsEyecandyCinchFine1", cinch().cells[1].group)
+    assert.are.equal("StrapsEyecandyCinch1", cinch().cells[5].group)
   end)
   it("stays unbuckled during a run with a failed call", function()
     start()
@@ -146,10 +196,12 @@ describe("result marks", function()
     run()
     finish()
     c.settle(300)
-    assert(cinch().groups:find("Working", 1, true))
-    vim.wait(3000, function() return cinch().groups:find("Working", 1, true) == nil end, 100)
-    assert.is_nil(cinch().groups:find("Working", 1, true))
+    assert(cinch().groups:find("Tint", 1, true))
+    vim.wait(3000, function() return cinch().groups:find("Tint", 1, true) == nil end, 100)
+    assert.is_nil(cinch().groups:find("Tint", 1, true))
+    c.settle(300)
     assert.is_false(c.lua([=[return require("straps_eyecandy.ticker").running()]=]))
+    assert.is_false(c.lua([=[return require("straps_eyecandy.ticker").smooth.running()]=]))
   end)
   it("counts the calls of a whole run on its newest header", function()
     start()
@@ -235,8 +287,8 @@ end)
 describe("slack and taut", function()
   local function slack(text) return text:find("▔", 1, true) ~= nil or text:find("▁", 1, true) ~= nil end
   local function smooth() return c.lua([=[return require("straps_eyecandy.ticker").smooth.running()]=]) end
-  local function thinking()
-    start("slack")
+  local function thinking(opts)
+    start("slack", opts)
     ask_cinch()
     c.lua([=[_G.freeze(0) _G.add("z", "read_file", "ok") require("straps.state").append(_G.s, "assistant", nil, "Reading")
       _G.add("y", "read_file", "ok")]=])
@@ -261,26 +313,89 @@ describe("slack and taut", function()
     speak()
     local high = cinch().text
     assert(high:find("▔", 1, true) and not high:find("▁", 1, true), high)
-    at(80)
+    at(160)
     local low = cinch().text
     assert(low:find("▁", 1, true) and not low:find("▔", 1, true), low)
-    at(600)
+    at(900)
     assert(not slack(cinch().text), cinch().text)
+    assert(cinch().groups:find("Tint", 1, true), cinch().groups)
+    assert.is_true(smooth())
+    at(1100)
+    assert(not slack(cinch().text), cinch().text)
+    assert.is_nil(cinch().groups:find("Tint", 1, true))
     c.settle(200)
     assert.is_false(smooth())
+  end)
+  it("moves in color between its changes of shape, lighter where it is high and darker where it is low", function()
+    thinking()
+    local first = cinch()
+    at(5)
+    assert.are.equal(first.text, cinch().text)
+    assert(first.groups ~= cinch().groups)
+    local high, low = math.huge, 0
+    for _, cell in ipairs(first.cells) do
+      if cell.char == "▔" then high = math.min(high, contrast(cell.fg)) end
+      if cell.char == "▁" then low = math.max(low, contrast(cell.fg)) end
+    end
+    assert(high > low and low > 0, vim.inspect({ high, low }))
+  end)
+  it("colors = false wobbles and twangs in shape only", function()
+    thinking({ colors = false })
+    assert(slack(cinch().text), cinch().text)
+    assert.is_nil(cinch().groups:find("Tint", 1, true))
+    speak()
+    assert(cinch().text:find("▔", 1, true), cinch().text)
+    assert.is_nil(cinch().groups:find("Tint", 1, true))
+    at(160)
+    assert(cinch().text:find("▁", 1, true) and not cinch().text:find("▔", 1, true), cinch().text)
+    at(1100)
+    assert(not slack(cinch().text), cinch().text)
+  end)
+  it("twangs in color over the flash when you stop Cinch while it thinks", function()
+    thinking()
+    c.lua([=[require("straps.loop").stop(_G.s)]=])
+    c.settle(400)
+    at(100)
+    local found = c.lua([=[
+      local highlights, tint = require("straps_eyecandy.highlights"), require("straps_eyecandy.tint")
+      local marks = vim.api.nvim_buf_get_extmarks(_G.s, vim.api.nvim_create_namespace("straps_render"), 0, -1, { details = true })
+      local out = { low = 0, plain = 0, wrong = {} }
+      for _, mark in ipairs(marks) do
+        local cells = {}
+        for _, chunk in ipairs(mark[4].virt_text or {}) do
+          for _, char in ipairs(vim.fn.split(chunk[1], "\\zs")) do cells[#cells + 1] = { char, vim.api.nvim_get_hl(0, { name = chunk[2], link = false }).fg } end
+        end
+        if cells[5] and cells[5][1] == "⟦" and cells[7][1] == "C" then
+          local fade = (1 - 100 / 600) ^ 2
+          for i, cell in ipairs(cells) do
+            local at = (i - 1) / (#cells - 1)
+            local mixed = highlights.mix(highlights.fine_color("Cinch", at), highlights.fine_color("Cinch", 1 - at), fade)
+            local flash = _G.quantized(tint.toward(mixed, 0.6 * fade))
+            if cell[1] == "▁" then
+              out.low = out.low + 1
+              if highlights.contrast(cell[2], select(2, highlights.normal())) >= highlights.contrast(flash, select(2, highlights.normal())) then out.wrong[#out.wrong + 1] = i end
+            elseif cell[1] == "═" and i <= 4 then
+              out.plain = out.plain + 1
+              if cell[2] ~= flash then out.wrong[#out.wrong + 1] = i end
+            end
+          end
+        end
+      end
+      return out]=])
+    assert(found.low > 3 and found.plain == 4 and #found.wrong == 0, vim.inspect(found))
   end)
   it("a tool call also pulls it tight", function()
     thinking()
     c.lua([=[_G.add("a", "bash")]=])
     c.settle(150)
-    at(600)
+    at(1100)
     assert(not slack(cinch().text), cinch().text)
   end)
   it("stopping while Cinch thinks leaves the strap tight", function()
     thinking()
     c.lua([=[require("straps.loop").stop(_G.s)]=])
     c.settle(400)
-    at(700)
+    at(1100)
     assert(not slack(cinch().text), cinch().text)
   end)
   it("wobbles on your message header until Cinch's first word, and never writes there after it", function()
@@ -353,11 +468,11 @@ describe("slack and taut", function()
     thinking()
     c.lua([=[_G.add("p", "read_file") _G.add("q", "read_file") _G.add("p", "read_file", "only")]=])
     c.settle(200)
-    at(600)
+    at(1100)
     assert(not slack(cinch().text), cinch().text)
     c.lua([=[_G.add("q", "read_file", "only")]=])
     c.settle(200)
-    at(1200)
+    at(1700)
     assert(slack(cinch().text), cinch().text)
   end)
   it("never replaces a failure", function()
@@ -418,18 +533,72 @@ describe("strain", function()
       assert(count(cinch().text, "≈") < 32, cinch().text)
     end
   end)
-  it("changes color as it grows in a frame whose text stays the same", function()
+  it("shakes its cells at different times inside a 120 ms step, and lights the cells that are about to change", function()
     start("strain")
     run()
     c.lua([[_G.freeze(0) _G.add("a", "bash")]])
     c.settle(200)
     at(0)
-    at(6720)
-    local first = cinch()
-    assert(first.text:find("≈", 1, true) and first.groups:find("Heat1", 1, true), vim.inspect(first))
-    at(6830)
-    assert.are.equal(first.text, cinch().text)
-    assert(cinch().groups:find("Heat2", 1, true) and not cinch().groups:find("Heat1", 1, true), cinch().groups)
+    local texts = {}
+    for i = 0, 7 do
+      at(40080 + i * 15)
+      texts[cinch().text] = true
+    end
+    assert(vim.tbl_count(texts) > 2, vim.inspect(texts))
+    assert(has(cinch(), "StrapsEyecandyHeatFine80") and cinch().groups:find("Tint", 1, true), cinch().groups)
+    local plain = contrast(c.lua([=[return require("straps_eyecandy.highlights").fine_color("Heat", 1)]=]))
+    for _, cell in ipairs(cinch().cells) do
+      if cell.group:find("Tint", 1, true) then assert(contrast(cell.fg) > plain, vim.inspect(cell)) end
+    end
+  end)
+  it("moves on every fast redraw", function()
+    start("strain")
+    run()
+    c.lua([[_G.freeze(0) _G.add("a", "bash")]])
+    c.settle(200)
+    at(0)
+    c.lua([=[require("straps_eyecandy.ticker").step = function() end]=])
+    at(40000)
+    c.settle(100)
+    hold_redraws()
+    local before = cinch().groups
+    fast_redraw(40033)
+    assert(before ~= cinch().groups)
+  end)
+  it("starts no fast redraws in a window with less than 52 columns of text", function()
+    start("strain", nil, { 140, 24 })
+    run()
+    c.lua([[_G.freeze(0) _G.add("a", "bash") vim.cmd("vsplit") vim.wo.number = false vim.cmd("vertical resize 51")]])
+    c.settle(200)
+    at(0)
+    c.lua([=[
+      local smooth = require("straps_eyecandy.ticker").smooth
+      local wake = smooth.wake
+      _G.wakes = 0
+      smooth.wake = function() _G.wakes = _G.wakes + 1 return wake() end]=])
+    at(40000)
+    c.settle(300)
+    assert.are.equal(0, count(cinch().text, "≈"))
+    assert.are.same({ 0, false }, c.lua([=[return { _G.wakes, require("straps_eyecandy.ticker").smooth.running() }]=]))
+    c.lua([[vim.cmd("vertical resize 52")]])
+    c.settle(300)
+    assert(count(cinch().text, "≈") > 0 and c.lua([=[return _G.wakes]=]) > 0)
+  end)
+  it("colors = false shakes in one plain color", function()
+    start("strain", { colors = false })
+    run()
+    c.lua([[_G.freeze(0) _G.add("a", "bash")]])
+    c.settle(200)
+    at(0)
+    at(40000)
+    assert(cinch().text:find("≈", 1, true) and has(cinch(), "StrapsEyecandyHeatFine80"), cinch().groups)
+    assert.is_nil(cinch().groups:find("Tint", 1, true))
+    local texts = {}
+    for i = 0, 7 do
+      at(40080 + i * 15)
+      texts[cinch().text] = true
+    end
+    assert(vim.tbl_count(texts) > 2, vim.inspect(texts))
   end)
   it("starts after five seconds without a result, grows, and ends with the result", function()
     start("strain")
@@ -440,9 +609,9 @@ describe("strain", function()
     assert.are.equal(0, count(cinch().text, "≈"))
     at(6000)
     local early = count(cinch().text, "≈")
-    assert(early > 0 and cinch().groups:find("Heat1", 1, true), cinch().groups)
+    assert(early > 0 and has(cinch(), "StrapsEyecandyHeatFine4"), cinch().groups)
     at(31000)
-    assert(count(cinch().text, "≈") > early and cinch().groups:find("Heat8", 1, true), cinch().text)
+    assert(count(cinch().text, "≈") > early and has(cinch(), "StrapsEyecandyHeatFine80"), cinch().groups)
     c.lua([[_G.add("a", "bash", "only")]])
     c.settle(200)
     at(31100)
@@ -623,13 +792,13 @@ describe("older headers", function()
       require("straps_eyecandy.headers").frames(true)
     ]=])
     cinches = vim.tbl_filter(function(mark) return vim.startswith(mark.text, "════") end, marks())
-    assert.is_nil(cinches[1].groups:find("Working", 1, true))
-    assert(cinches[2].groups:find("Working", 1, true))
+    assert.is_nil(cinches[1].groups:find("Tint", 1, true))
+    assert(cinches[2].cells[5].group:find("Tint", 1, true), cinches[2].groups)
   end)
 end)
 
 describe("braid", function()
-  it("has one hue per running subagent and ends with them", function()
+  it("has one hue per running subagent, fades from each to the next, and ends with them", function()
     start("braid")
     turn()
     c.lua([[
@@ -644,13 +813,91 @@ describe("braid", function()
     at(0)
     local first = cinch()
     assert(first.text:find("═╳═─", 1, true), first.text)
-    assert(first.groups:find("ToolRead", 1, true) and first.groups:find("ToolEdit", 1, true))
-    assert.is_nil(first.groups:find("ToolAgent", 1, true))
+    local hues = c.lua([=[local out = {}
+      for _, name in ipairs({ "Read", "Edit", "Agent" }) do out[name] = _G.quantized(require("straps_eyecandy.highlights").color("StrapsEyecandyTool" .. name)) end
+      return out]=])
+    local seen = {}
+    for _, cell in ipairs(first.cells) do seen[cell.fg] = true end
+    assert(seen[hues.Read] and seen[hues.Edit] and not seen[hues.Agent], vim.inspect({ hues, first.cells }))
+    local function woven()
+      local colors = {}
+      for _, cell in ipairs(cinch().cells) do
+        if cell.group:find("Tint", 1, true) then colors[cell.fg] = true end
+      end
+      return vim.tbl_count(colors)
+    end
+    assert.are.equal(6, woven())
+    at(120)
+    assert.are.equal(first.text, cinch().text)
+    assert.are.equal(5, woven())
     at(240)
     assert(first.text ~= cinch().text)
     assert.are.equal(52, vim.fn.strdisplaywidth(first.text))
+    assert.is_true(fast_running())
     c.lua([[_G.kids = {} vim.api.nvim_exec_autocmds("User", { pattern = "StrapsStatusChanged", data = { bufnr = _G.s } })]])
     assert.is_nil(cinch().text:find("╳", 1, true))
+    c.settle(150)
+    assert.is_false(fast_running())
+  end)
+  it("colors = false and a strand without a text color each give a braid of plain groups", function()
+    for _, case in ipairs({ { opts = { colors = false } }, { unset = "StrapsEyecandyToolEdit" } }) do
+      start("braid", case.opts)
+      if case.unset then c.lua([[vim.api.nvim_set_hl(0, ..., { bold = true })]], case.unset) end
+      turn()
+      c.lua([[
+        _G.kids = {}
+        for i = 1, 2 do
+          local kid = vim.api.nvim_create_buf(false, true)
+          vim.b[kid].straps_parent = _G.s
+          _G.kids[i] = kid
+        end
+        require("straps.loop").running_sessions = function() return _G.kids end
+      ]])
+      at(120)
+      assert(cinch() and cinch().text:find("═╳═─", 1, true), vim.inspect(marks()))
+      assert.is_nil(cinch().groups:find("Tint", 1, true))
+      c.settle(150)
+      assert.is_false(fast_running())
+      c.stop()
+    end
+    start()
+  end)
+  it("moves its sheen on every fast redraw", function()
+    start("braid")
+    turn()
+    c.lua([[local kid = vim.api.nvim_create_buf(false, true)
+      vim.b[kid].straps_parent = _G.s
+      require("straps.loop").running_sessions = function() return { kid } end]])
+    at(0)
+    c.settle(100)
+    hold_redraws()
+    local before = cinch()
+    fast_redraw(33)
+    assert.are.equal(before.text, cinch().text)
+    assert(before.groups ~= cinch().groups)
+  end)
+  it("without 'termguicolors' it has one plain hue per running subagent and no sheen", function()
+    start("braid")
+    c.lua([[vim.o.termguicolors = false]])
+    turn()
+    c.lua([[
+      _G.kids = {}
+      for i = 1, 2 do
+        local kid = vim.api.nvim_create_buf(false, true)
+        vim.b[kid].straps_parent = _G.s
+        _G.kids[i] = kid
+      end
+      require("straps.loop").running_sessions = function() return _G.kids end
+    ]])
+    at(0)
+    local first = cinch()
+    assert(first.text:find("═╳═─", 1, true), first.text)
+    assert(has(first, "StrapsEyecandyToolRead") and has(first, "StrapsEyecandyToolEdit") and not has(first, "StrapsEyecandyToolAgent"), first.groups)
+    assert.is_nil(first.groups:find("Tint", 1, true))
+    at(33)
+    assert.are.equal(first.groups, cinch().groups)
+    c.settle(150)
+    assert.is_false(fast_running())
   end)
   it("ignores sessions with another parent", function()
     start("braid")
@@ -1303,11 +1550,76 @@ describe("sag", function()
     c.lua([=[_G.freeze(0) require("straps_eyecandy.effects").IDLE_MS = 50 require("straps_eyecandy.effects").start_idle(_G.s)]=])
     c.settle(300)
     at(4000)
-    assert(draft().text:find("━▂", 1, true) and not draft().text:find("▁", 1, true), draft().text)
+    assert(draft().text:find("━▃", 1, true) and draft().text:find("▃▂", 1, true) and not draft().text:find("▁", 1, true), draft().text)
     at(8000)
-    assert(draft().text:find("━▂", 1, true) and draft().text:find("▂▁", 1, true) and draft().text:find("▁▂", 1, true)
-      and vim.endswith(draft().text, "━"), draft().text)
+    assert(draft().text:find("━▃", 1, true) and draft().text:find("▃▂", 1, true) and draft().text:find("▂▁", 1, true)
+      and draft().text:find("▁▂", 1, true) and draft().text:find("▂▃", 1, true) and vim.endswith(draft().text, "━"), draft().text)
     assert.is_nil(draft().text:find("▁━", 1, true))
+    assert.is_nil(draft().text:find("━▂", 1, true))
+  end)
+  local function toward_background()
+    return c.lua([=[
+      local highlights = require("straps_eyecandy.highlights")
+      local mark = vim.api.nvim_buf_get_extmarks(_G.s, vim.api.nvim_create_namespace("straps_render"), 0, -1, { details = true })
+      local cells = {}
+      for _, chunk in ipairs(mark[#mark][4].virt_text) do
+        for _, char in ipairs(vim.fn.split(chunk[1], "\\zs")) do cells[#cells + 1] = { char, chunk[2] } end
+      end
+      local _, bg = highlights.normal()
+      local dimmed, wrong, depth = 0, {}, { ["▃"] = { 0, 0 }, ["▁"] = { 0, 0 } }
+      for i, cell in ipairs(cells) do
+        if cell[2]:find("Tint", 1, true) then
+          local base = { highlights.channels(_G.quantized(highlights.fine_color("You", (i - 1) / (#cells - 1)))) }
+          local back = { highlights.channels(bg) }
+          local fg = { highlights.channels(vim.api.nvim_get_hl(0, { name = cell[2] }).fg) }
+          local moved = 0
+          for part = 1, 3 do
+            local least, most = math.min(base[part], back[part]) - 4, math.max(base[part], back[part]) + 4
+            if fg[part] < least or fg[part] > most then wrong[#wrong + 1] = { i, cell[1], fg, base } end
+            moved = moved + math.abs(fg[part] - base[part])
+          end
+          if moved > 12 then dimmed = dimmed + 1 end
+          if depth[cell[1]] then depth[cell[1]] = { depth[cell[1]][1] + moved, depth[cell[1]][2] + 1 } end
+        elseif cell[1] == "▁" then
+          wrong[#wrong + 1] = { i, cell[1], cell[2] }
+        end
+      end
+      return { dimmed = dimmed, wrong = wrong, shallow = depth["▃"][1] / depth["▃"][2], deep = depth["▁"][1] / depth["▁"][2] }]=])
+  end
+  it("dims toward the middle, and takes the colors of a new colorscheme while it rests", function()
+    start("sag")
+    idle()
+    local found = toward_background()
+    assert(found.dimmed > 10 and #found.wrong == 0, vim.inspect(found))
+    assert(found.deep > found.shallow * 1.5, vim.inspect(found))
+    c.lua([=[vim.api.nvim_set_hl(0, "Normal", { fg = 0xffffff, bg = 0xc00000 }) vim.cmd("doautocmd ColorScheme")]=])
+    c.settle(300)
+    found = toward_background()
+    assert(found.dimmed > 10 and #found.wrong == 0, vim.inspect(found))
+  end)
+  it("starts the moving colors again when they reach their limit, and keeps the colors on the screen", function()
+    start("sag")
+    idle()
+    local before = draft()
+    c.lua([=[
+      local tint = require("straps_eyecandy.tint")
+      tint.GROUPS = tint.count() + 3
+      for i = 1, 3 do tint.group(i * 0x200000) end
+      _G.was_full = tint.full()
+      require("straps_eyecandy.headers").frame(_G.s)]=])
+    local after = draft()
+    local state = c.lua([=[local tint = require("straps_eyecandy.tint") return { _G.was_full, tint.full(), tint.count() < tint.GROUPS - 3 }]=])
+    assert.are.same({ true, false, true }, state)
+    assert.are.equal(before.text, after.text)
+    assert(before.groups ~= after.groups)
+    for i, cell in ipairs(after.cells) do assert.are.equal(before.cells[i].fg, cell.fg, i) end
+    assert(#toward_background().wrong == 0)
+  end)
+  it("colors = false droops in shape only", function()
+    start("sag", { colors = false })
+    idle()
+    assert(draft().text:find("━▃", 1, true) and draft().text:find("▃▂", 1, true) and draft().text:find("▂▁", 1, true), draft().text)
+    assert.is_nil(draft().groups:find("Tint", 1, true))
   end)
   it("does not droop while the draft has text or a run is active", function()
     start("sag")
@@ -1327,6 +1639,37 @@ describe("sag", function()
     assert.are.equal(1, c.lua([[return require("straps_eyecandy.effects").idle_timers()]]))
     c.lua([[vim.bo[_G.s].bufhidden = "hide" vim.cmd("enew!")]])
     assert.are.equal(0, c.lua([[return require("straps_eyecandy.effects").idle_timers()]]))
+  end)
+end)
+
+describe("gradient", function()
+  it("gives every strap cell its own step on Cinch's header, on yours and in the tug of war", function()
+    start("tug")
+    turn()
+    local header = cinch()
+    local seen, straps = {}, 0
+    for _, cell in ipairs(header.cells) do
+      if cell.char == "═" then
+        straps = straps + 1
+        seen[cell.group] = true
+      end
+    end
+    assert(straps > 30 and straps == vim.tbl_count(seen), vim.inspect({ straps, seen }))
+    assert.are.equal("StrapsEyecandyCinchFine1", header.cells[1].group)
+    assert.are.equal("StrapsEyecandyCinchFine80", header.cells[52].group)
+    local yours = vim.tbl_filter(function(mark) return vim.startswith(mark.text, "━") end, marks())[1]
+    assert.are.equal("StrapsEyecandyYouFine1", yours.cells[1].group)
+    assert.are.equal("StrapsEyecandyYouFine80", yours.cells[52].group)
+    c.lua([=[require("straps_eyecandy.session").needs_permission = function() return true end _G.freeze(0)]=])
+    frame()
+    local pulled, groups = draft(), {}
+    assert(pulled.text:find("◆", 1, true), pulled.text)
+    for _, cell in ipairs(pulled.cells) do
+      if cell.char == "━" or cell.char == "═" then groups[#groups + 1] = cell.group end
+    end
+    assert.are.equal("StrapsEyecandyYouFine1", groups[1])
+    assert.are.equal("StrapsEyecandyCinchFine80", groups[#groups])
+    assert.are.equal(#groups, vim.tbl_count(vim.iter(groups):fold({}, function(set, group) set[group] = true return set end)))
   end)
 end)
 

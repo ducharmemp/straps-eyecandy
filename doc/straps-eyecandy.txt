@@ -223,9 +223,9 @@ named straps-eyecandy-opt-{name}.
                                                  *straps-eyecandy-opt-headers*
     headers       strap-shaped headers
                                                   *straps-eyecandy-opt-colors*
-    colors        header gradients, tool colors, filled statusline labels,
-                  and separate lane colors in the tree tab's timeline and
-                  |:StrapsAgents|
+    colors        header gradients, the color changes of the header effects,
+                  tool colors, filled statusline labels, and separate lane
+                  colors in the tree tab's timeline and |:StrapsAgents|
                                               *straps-eyecandy-opt-statusline*
     statusline    statusline buttons and the context gauge in
                   |straps-eyecandy-gauge|
@@ -326,28 +326,39 @@ The effects below move, so they also need `animate`. Cinch's newest header
 and your message header show what Cinch is doing. When several effects apply
 to one header, one is picked at random and kept until the list of possible
 effects changes. No effect covers a result. The `⟧` buckle stays open during
-a run whatever the effect, and flashes when it closes. A session with less
-than 52 columns for text in a window of the current tab page gets no moving
-effects, and its buckle stays closed. Cinch's headers and the draft
-header fit the narrowest window that shows the session in the current tab
-page, and fit again when you enter a tab. A session that no window of the
-current tab page shows is drawn as for 52 columns.
+a run whatever the effect. When it closes, the header flashes. The strap's
+colors run in the opposite direction and lighten, then return over 0.6
+seconds. A session with less than 52 columns for text in a window of the
+current tab page gets no moving effects, and its buckle stays closed.
+Cinch's headers and the draft header fit the narrowest window that shows the
+session in the current tab page, and fit again when you enter a tab. A
+session that no window of the current tab page shows is drawn as for 52
+columns.
+
+With `colors` and 'termguicolors' on, slack, strain, braid and the flash
+redraw 30 times a second and change color between their changes of shape.
+When either is off, the effects change shape only. Strain's cells still
+change at different moments, and the flash shows the strap in the opposite
+direction and the label in the `StrapsEyecandyWorking` group for 0.6 seconds
+with no fade.
 
 slack, taut ~
     `⟦ Cinch   ═▔▔▔══▁▁▁══`
-    Cinch is thinking. The strap wobbles, then twangs tight at the next
-    word or tool call. Before Cinch's first word, your message header
-    wobbles.
+    Cinch is thinking. The strap wobbles, lighter where it is high and
+    darker where it is low, then twangs for one second at the next word or
+    tool call. Before Cinch's first word, your message header wobbles.
 
 strain ~
     `⟦ Cinch   ═≈═≈≈══`
-    A tool call has run for five seconds or more. It shakes more until 30
-    seconds.
+    A tool call has run for five seconds or more. It shakes more and
+    changes color until 30 seconds. A cell is lighter while it is close to
+    changing.
 
 braid ~
     `⟦ Cinch ⟧═╳═─═╳═─`
     Subagents are running, in different colors when your colorscheme has
-    enough.
+    enough. When every strand's group has a text color, each strand fades
+    into the next and a lighter band moves along the braid.
 
 tug of war ~
     `⟦ you ⟧━━━◆═══⟦ Cinch ⟧`
@@ -357,8 +368,9 @@ tug of war ~
     modal prompts, the header shows neither.
 
 sag ~
-    `⟦ you ⟧ … ━━▂▂▁▁▂▂━━`
-    Your message has been empty for 30 seconds.
+    `⟦ you ⟧ … ━━▃▂▁▁▂▃━━`
+    Your message has been empty for 30 seconds. The strap droops over eight
+    seconds and dims toward the middle.
 
 ==============================================================================
 7. TREE TAB                                             *straps-eyecandy-tree*
@@ -654,10 +666,13 @@ it stretch.
 
 After a cheer, Cinch may chase a spark from an edit or sprint along the
 strap, skid and walk back. While thinking, it can slip, swing from one hand
-and climb back up. During a long command it may fish. When several calls
+and recover. During a long command it may fish. When several calls
 run together, papers pile up. Cinch tosses them when the last call ends.
-Subagents run out and try to high-five Cinch on return. Some miss. A loop
-may stay after a high five. Cinch waves it away, then lets it sit nearby.
+Subagents run out and try to high-five Cinch on return. Some miss. Cinch
+stops crawling for a returning loop and stays at its call unless that call
+closes. A loop that waits three seconds for Cinch to finish a walk or a slip
+leaves without a high five. A loop may stay after a high five. Cinch waves it
+away, then lets it sit nearby.
 
 At rest, Cinch may sneeze hard enough to slide back a few cells. Sometimes
 the sneeze passes. Cinch may pocket a semicolon and use it in a later nest.
@@ -675,8 +690,9 @@ With no room, it hides. The buffer's text does not change, and it opens no
 window.
 
 Cost: at 100x40 under Neovim 0.12.7 on an Intel Core Ultra 7 155U, Cinch
-and the headers together took a median over five runs of 10.4 ms of work
-per second during a run and 0.7 ms per second during sleep. With the option
+and the headers together took a median over five runs of 30.9 ms of work
+per second during a run with two subagents, whose braid redraws 30 times a
+second, and 1.1 ms per second during sleep. With the option
 off, the extension does not load Cinch.
 
 Limits ~
@@ -815,6 +831,9 @@ experimental `nvim__inspect_cell`; without it, the text has Normal's color.
   *hl-StrapsEyecandyYou1* *hl-StrapsEyecandyCinch1* *hl-StrapsEyecandyNotice1*
                                                     *hl-StrapsEyecandySystem1*
                           *hl-StrapsEyecandyHeat1* *hl-StrapsEyecandyMarkText*
+                     *hl-StrapsEyecandyYouFine1* *hl-StrapsEyecandyCinchFine1*
+                 *hl-StrapsEyecandyNoticeFine1* *hl-StrapsEyecandySystemFine1*
+                                                  *hl-StrapsEyecandyHeatFine1*
                        *hl-StrapsEyecandyToolRead* *hl-StrapsEyecandyToolEdit*
                       *hl-StrapsEyecandyToolDelete* *hl-StrapsEyecandyToolRun*
                        *hl-StrapsEyecandyToolWeb* *hl-StrapsEyecandyToolAgent*
@@ -873,6 +892,26 @@ Link any of these groups to change it:
                                         done text (GaugeOk); DiagnosticOk,
                                         DiagnosticWarn and DiagnosticError
                                         colors on the statusline
+
+A header in a session draws one step for each cell, from the groups
+`StrapsEyecandyYouFine1` to `StrapsEyecandyYouFine80` and the same 80 for
+Cinch, Notice and System. Strain picks one of `StrapsEyecandyHeatFine1` to
+`HeatFine80` by how long the call has run. With `colors` and
+'termguicolors' on, the extension blends the text color of the 80 from the
+eight steps above, and each fine step takes its other attributes from the
+nearer of its two steps, so changing the eight changes them. Between two
+steps that both have a contrast of 3 against Normal's background, the
+extension mixes the blend toward Normal's text color until it has that
+contrast too. The extension makes the blend when a header of that kind is
+first drawn and after each |ColorScheme| event, so set the eight before then
+or in a ColorScheme autocommand. Otherwise each fine step links to one of
+the eight. The extension leaves a fine step that you set alone.
+
+The moving effects create up to 1000 groups named `StrapsEyecandyTint1` and
+up, and start again from the first when they reach 1000. The compaction hole
+creates `StrapsEyecandyHole1` and `StrapsEyecandyHoleRing1` and up. The
+extension redefines these groups as it draws, so a value you set for one
+does not last.
 
 ==============================================================================
 14. HEALTH CHECK                                      *straps-eyecandy-health*

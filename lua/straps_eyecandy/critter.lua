@@ -6,8 +6,8 @@ local scenes = require("straps_eyecandy.critter_scenes")
 local reactions = require("straps_eyecandy.critter_reactions")
 local draw_children = require("straps_eyecandy.critter_children")
 local session = require("straps_eyecandy.session")
-local M = { SLEEP_MS = 30000, SHOCK_MS = 1300, SEW_MS = 2200, SHRUG_MS = 1800, CHEER_MS = 1800, GROW_MS = 450, SPARK_MS = 160,
-  ALERT_MS = 300, MOVE_MS = 33, CRAWL_MS = 70, WORK_MS = 180, SLEEP_TICK_MS = 700, SOONEST_MS = 16 }
+local M = { SLEEP_MS = 30000, SHOCK_MS = 1440, SEW_MS = 2520, SHRUG_MS = 2160, CHEER_MS = 2160, VISIT_MS = 2520, SPARK_MS = 160,
+  ALERT_MS = 300, MOVE_MS = 33, CRAWL_MS = 70, REST_TICK_MS = 180, SLEEP_TICK_MS = 700, SOONEST_MS = 16 }
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace("straps_eyecandy_critter")
 local COLUMNS_PER_SECOND, ROWS_PER_SECOND, STATUS_ROOM, LINES_UP = 70, 16, 9, 3
@@ -21,6 +21,9 @@ local working = {
   Agent = { "⟦•╹•⟧╯", "⟦•╹•⟧╮" },
 }
 working.Delete, working.Web = working.Edit, working.Read
+local POSE_MS = { Read = 720, Web = 720, Agent = 720, Edit = 540, Delete = 540, Run = 360, other = 540,
+  tug = 540, shrug = 540, shock = 360, sew = 360, cheer = 360 }
+local SMILE_FROM_MS, SMILE_UNTIL_MS = 1080, 1800
 local waiting = { "⟦•╸•⟧…", "⟦•╸•⟧‥" }
 local acts = require("straps_eyecandy.faces")
 local LEVEL, STRETCHED, SPARKS = "⟦•╸•⟧", "⟦•╸•══⟧", { "✦", "·" }
@@ -143,7 +146,26 @@ local function stand(view, name, header, reach, beat)
   if from then return { name = name, lnum = header, up = up, x = to, text = texts[beat % #texts + 1] } end
 end
 
-local function crawl(view, header, reach, t)
+local function loop_returning()
+  for _, actor in pairs(actors) do
+    if actor.leaving then return true end
+  end
+  return false
+end
+
+local function crawl_time(memory, t)
+  local scene, since, paused = memory.scene, memory.crawl_at or t, loop_returning()
+  memory.crawl_at, memory.crawled = t, memory.crawled or 0
+  if scenes.slipping(scene, since) or not paused and scenes.slipping(scene, t) then return memory.crawled end
+  if paused then
+    scene.pace = scene.pace and scene.pace + t - since
+  else
+    memory.crawled = memory.crawled + t - since
+  end
+  return memory.crawled
+end
+
+local function crawl(view, header, reach, memory, t)
   local width, lnum = api.nvim_strwidth(STRETCHED), header
   local from, to, up = layout.above(view, header, width, reach)
   while not from and lnum > math.max(view.top, header - LINES_UP) do
@@ -152,9 +174,9 @@ local function crawl(view, header, reach, t)
     if from then to, up = math.min(to, from + layout.PACING), 0 end
   end
   if not from then return end
-  local span, step = math.max(1, to - from), math.floor(t / 240)
+  local span, step = math.max(1, to - from), math.floor(crawl_time(memory, t) / 240)
   return { name = "think", lnum = lnum, up = up, x = from + math.abs(step % (2 * span) - span), crawling = true,
-    text = step % 2 == 0 and STRETCHED or LEVEL }
+    text = step % 2 == 0 and not loop_returning() and STRETCHED or LEVEL }
 end
 
 local function calls_with_room(view, calls)
@@ -172,18 +194,55 @@ local function calls_with_room(view, calls)
   end)
 end
 
-local function work(view, calls, beat, t)
+local function act_age(memory, key, t)
+  return memory.act and memory.act.key == key and t - memory.act.at or 0
+end
+
+local function visit(memory, calls, t)
+  local last, current, later = memory.visit, nil, nil
+  for i, call in ipairs(calls) do
+    if last and call.id == last.id then current = i end
+    if last and not later and call.lnum > last.lnum then later = i end
+  end
+  if current and (t - last.at < M.VISIT_MS or loop_returning()) then return calls[current] end
+  local chosen = calls[current and current % #calls + 1 or later or 1]
+  memory.visit = { id = chosen.id, lnum = chosen.lnum, at = t }
+  return chosen
+end
+
+local function work(view, calls, memory, t)
   calls = calls_with_room(view, calls)
   if #calls == 0 then return end
-  local call = calls[math.floor(t / 1100) % #calls + 1]
+  local call = visit(memory, calls, t)
   local texts, width, from = call.texts, call.width, call.from
   local reserved = from + STATUS_ROOM + width <= view.right and STATUS_ROOM or 1
   if from + reserved + width - 1 > view.right then reserved = 0 end
-  return { name = "work", id = call.id, tool = call.name, lnum = call.lnum, x = from + reserved, text = texts[beat % #texts + 1] }
+  local key = table.concat({ "work", call.id, view.win }, ":")
+  local ms = POSE_MS[highlights.family(call.name)] or POSE_MS.other
+  local age = act_age(memory, key, t)
+  return { name = "work", id = call.id, tool = call.name, lnum = call.lnum, x = from + reserved,
+    text = texts[math.floor(age / ms) % #texts + 1], key = key, pose_at = t - age % ms, width = width, loop_returning = loop_returning() }
 end
 
 local function header_line(view, exchange)
   return exchange and view.rows[exchange.header] and exchange.header or view.draft
+end
+
+local function cheer(view, memory, reach, t)
+  local key, ms = "cheer:" .. view.win, POSE_MS.cheer
+  local age = act_age(memory, key, t)
+  local last = math.max(1, math.floor((memory.cheer - t + age) / ms)) - 1
+  local spot = stand(view, "cheer", view.draft, reach, math.min(last, math.floor(age / ms)))
+  if spot then spot.key = key end
+  return spot
+end
+
+local function arrive(memory, actor, spot, t)
+  if not (spot and spot.key and actor.mark and layout.arrived(actor, spot)) then
+    memory.act = nil
+  elseif not memory.act or memory.act.key ~= spot.key then
+    memory.act = { key = spot.key, at = t }
+  end
 end
 
 local function choose(view, found, t)
@@ -191,30 +250,30 @@ local function choose(view, found, t)
   local running, asked = session.running(buf), session.needs_permission(buf)
   local memory = remember(buf, exchange, running, asked, t)
   scenes.update(memory.scene, running, asked, found.calls, t)
-  local beat = math.floor(t / M.WORK_MS)
+  local beat = math.floor(t / M.REST_TICK_MS)
   if view.draft and not view.rows[view.draft] and view.bottom < view.draft then return peek(view, memory, asked, beat) end
   memory.hidden_from = view.blocks
   local reach = math.min(headers.WIDEST, view.right - view.left + 1)
   local header = header_line(view, exchange)
   local header_reach = header == view.draft and reach or headers.WIDTH
-  if asked then return view.draft and stand(view, "tug", view.draft, reach, beat) end
+  if asked then return view.draft and stand(view, "tug", view.draft, reach, math.floor((t - memory.scene.paused) / POSE_MS.tug)) end
   for _, name in ipairs({ "shrug", "shock", "sew" }) do
     if header and memory[name] and t < memory[name] then
-      local spot = stand(view, name, header, header_reach, beat)
-      if spot and name == "sew" and memory.retry then
-        local age = t - memory.retry
-        if age >= 900 then spot.text = age < 1450 and "⟦·ᴗ·⟧" or acts.cheer[beat % 2 + 1] end
+      local age = t - memory[name] + M[name:upper() .. "_MS"]
+      local spot = stand(view, name, header, header_reach, math.floor(age / POSE_MS[name]))
+      if spot and name == "sew" and memory.retry and age >= SMILE_FROM_MS then
+        spot.text = age < SMILE_UNTIL_MS and "⟦·ᴗ·⟧" or acts.cheer[math.floor((age - SMILE_UNTIL_MS) / POSE_MS.cheer) % 2 + 1]
       end
       return spot
     end
   end
   if running and #found.calls > 0 then
-    local spot = work(view, found.calls, beat, t)
+    local spot = work(view, found.calls, memory, t)
     if spot then return spot end
   end
-  if running then return header and crawl(view, header, header_reach, t) end
+  if running then return header and crawl(view, header, header_reach, memory, t) end
   if not view.draft then return end
-  if memory.cheer and t < memory.cheer then return stand(view, "cheer", view.draft, reach, beat) end
+  if memory.cheer and t < memory.cheer then return cheer(view, memory, reach, t) end
   if memory.still and t - memory.still > M.SLEEP_MS then return stand(view, "sleep", view.draft, reach, math.floor(t / M.SLEEP_TICK_MS)) end
   return stand(view, "rest", view.draft, reach, beat % 20 == 19 and #acts.rest - 1 or 0)
 end
@@ -346,8 +405,8 @@ local function position(view, actor, spot, t)
   end
   if actor.breath then
     local age = t - actor.breath
-    if age < 1080 then
-      local pant = age < 720 and (math.floor(age / 180) % 2 == 0 and "⟦>╻<⟧" or "⟦-°-⟧") or "⟦-╹-⟧╯"
+    if age < 2160 then
+      local pant = age < 1440 and (math.floor(age / 360) % 2 == 0 and "⟦>╻<⟧" or "⟦-°-⟧") or "⟦-╹-⟧╯"
       if x + api.nvim_strwidth(pant) - 1 <= view.right then text = pant end
     else
       actor.breath = nil
@@ -399,7 +458,7 @@ function M.frame()
   local t = M.now()
   if home and home_buf ~= buf and memories[home_buf] then
     local old = memories[home_buf]
-    old.away, old.scene, old.cheer = t, {}, nil
+    old.away, old.scene, old.cheer, old.act, old.crawl_at = t, {}, nil, nil, nil
   end
   if not win then
     hide_all()
@@ -412,7 +471,9 @@ function M.frame()
     pcall(api.nvim__ns_set, ns, { wins = { win } })
     local memory = memories[buf]
     if memory and memory.away then
-      if t - memory.away >= 5000 and not memory.ran and scenes.chance(3) then memory.scene.caught = t end
+      if t - memory.away >= 5000 and not memory.ran and scenes.chance(3) then
+        memory.scene.caught, memory.still = t, t + scenes.TOY_MS
+      end
       memory.away = nil
       react(memory, found.exchange, t, true)
       memory.ran = memory.ran and session.running(buf) or nil
@@ -428,11 +489,15 @@ function M.frame()
   scenes.pose(memories[buf], view, spot, t, M.SLEEP_MS)
   reactions.pose(memories[buf], view, spot, t)
   if spot and layout.row(view, spot) then place(view, main, spot, group, t) else hide(main) end
-  local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t, actors, place, hide, M.GROW_MS)
+  arrive(memories[buf], main, spot, t)
+  if not (spot and spot.crawling) then memories[buf].crawl_at = nil end
+  local family = draw_children(view, found.exchange and header_line(view, found.exchange), spot, t, actors, place, hide,
+    scenes.slipping(memories[buf].scene, t))
   draw_prop(view, main, spot, group)
   if main.path or main.spark or spot and main.mark and (main.x ~= spot.x or spot.celebrating) then return M.MOVE_MS end
   if family or spot and spot.crawling then return M.CRAWL_MS end
-  return (main.name == "sleep" or not spot) and M.SLEEP_TICK_MS or M.WORK_MS
+  if main.name == "sleep" or not spot then return M.SLEEP_TICK_MS end
+  return (spot.name == "rest" or spot.clickable) and M.REST_TICK_MS or M.CRAWL_MS
 end
 
 local function stop_timer()

@@ -4,7 +4,7 @@ local scenes = require("straps_eyecandy.critter_scenes")
 local memory, view
 
 local function frame(t, name, options)
-  local spot = vim.tbl_extend("force", { name = name, lnum = 1, x = 12, text = name }, options or {})
+  local spot = vim.tbl_extend("force", { name = name, lnum = 1, x = 12, text = name, pose_at = t }, options or {})
   reactions.pose(memory, view, spot, t)
   return spot
 end
@@ -18,7 +18,7 @@ describe("Cinch reactions", function()
   it("taps, checks the watch, looks left toward the cursor and resumes tugging", function()
     scenes.update(memory.scene, true, true, {}, 100)
     local faces = {}
-    for _, t in ipairs({ 5099, 5100, 5280, 6540, 7620, 8700 }) do
+    for _, t in ipairs({ 5499, 5500, 5860, 6940, 8380, 9820 }) do
       local spot = frame(t, "tug", { priority = true })
       faces[#faces + 1] = spot.priority and spot.text
     end
@@ -41,8 +41,8 @@ describe("Cinch reactions", function()
     local squash = frame(100, "rest")
     memory.scene.width = memory.scene.width - 1
     local stretch = frame(200, "rest", { x = 36 })
-    assert.same({ "⟦><⟧", "⟦•══╹══•⟧", 32, true, "rest" },
-      { squash.text, stretch.text, stretch.x, stretch.scripted, frame(740, "rest").text })
+    assert.same({ "⟦><⟧", "⟦•══╹══•⟧", 32, true, "⟦•══╹══•⟧", "rest" },
+      { squash.text, stretch.text, stretch.x, stretch.scripted, frame(919, "rest", { x = 36 }).text, frame(920, "rest").text })
   end)
 
   it("leaves priority scenes and narrow rows alone while stretching", function()

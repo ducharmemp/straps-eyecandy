@@ -2,11 +2,11 @@ local layout = require("straps_eyecandy.critter_view")
 local M = {}
 
 local function waiting(age, x)
-  if age < 5000 then return end
-  local beat = (age - 5000) % 6000
-  if beat < 1440 then return beat % 360 < 180 and "⟦-╹-⟧╯" or "⟦-╹-⟧╴" end
-  if beat < 2520 then return "⟦·╸·⟧╯◷" end
-  if beat < 3600 then return vim.fn.screencol() < x + 2 and "⟦•╺•⟧?" or "⟦•╸•⟧?" end
+  if age < 5400 then return end
+  local beat = (age - 5400) % 8640
+  if beat < 1440 then return beat % 720 < 360 and "⟦-╹-⟧╯" or "⟦-╹-⟧╴" end
+  if beat < 2880 then return "⟦·╸·⟧╯◷" end
+  if beat < 4320 then return vim.fn.screencol() < x + 2 and "⟦•╺•⟧?" or "⟦•╸•⟧?" end
 end
 
 function M.pose(memory, view, spot, t)
@@ -24,9 +24,9 @@ function M.pose(memory, view, spot, t)
     text = waiting(t - s.paused, spot.x)
   elseif spot.priority or spot.name == "cheer" then
     return
-  elseif spot.name == "work" and spot.tool == "read_file" and s.calls[spot.id] and t - s.calls[spot.id].at >= 3000 then
+  elseif spot.name == "work" and spot.tool == "read_file" and s.calls[spot.id] and spot.pose_at - s.calls[spot.id].at >= 3000 then
     text = "⟦⊙╹⊙⟧▤"
-  elseif s.resize and t - s.resize < 540 then
+  elseif s.resize and t - s.resize < 720 then
     text = s.shape
   end
   if not text then return end

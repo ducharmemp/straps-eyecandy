@@ -1,8 +1,15 @@
 local layout = require("straps_eyecandy.critter_view")
 local highlights = require("straps_eyecandy.highlights")
-local M = {}
+local M = { TOY_MS = 2700 }
+local CHASE_STEP_MS, SPRINT_MS, SLIP_AFTER_MS, SLIP_STEP_MS, SLIP_MS = 540, 2100, 5000, 600, 3600
+local CATCH_WIDTH = vim.api.nvim_strwidth("⟦^╹^⟧╯><>")
 
 function M.chance(n) return math.random(n) == 1 end
+
+function M.slipping(s, t)
+  local age = s.slip and s.pace and t - s.pace - SLIP_AFTER_MS
+  return age and age >= 0 and age < SLIP_MS or false
+end
 
 function M.results(s, exchange, newest, done)
   if not exchange then return end
@@ -85,10 +92,10 @@ local function celebrate(s, view, spot, age)
   local finish = spot.x
   spot.celebrating = true
   if s.chase then
-    local step = math.floor(age / 300) + 1
+    local step = math.floor(age / CHASE_STEP_MS) + 1
     local faces = { "⟦•╸•⟧", "⟦·╸·⟧", "⟦>╸<══⟧", "⟦°╹°⟧", "⟦•╺•⟧", "⟦>╺<⟧", s.catch and "⟦^╹^⟧✦" or "⟦°╹°⟧?" }
     local offsets = { 0, 12, 14, 9, 6, 6, 11, 0 }
-    pose(view, spot, faces[step], finish - ease(offsets[step], offsets[step + 1], age % 300 / 300))
+    pose(view, spot, faces[step], finish - ease(offsets[step], offsets[step + 1], age % CHASE_STEP_MS / CHASE_STEP_MS))
     if step < 7 then prop(spot, "✦", ({ 11, 9, 9, -4, -6, -3 })[step]) end
   else
     local distance = math.min(20, finish - from)
@@ -161,11 +168,11 @@ end
 
 local function idle(memory, view, spot, t, age, sleep)
   local s = memory.scene
-  if s.caught and t - s.caught < 1400 then
+  if s.caught and t - s.caught < M.TOY_MS then
     local dt = t - s.caught
-    pose(view, spot, dt < 450 and "⟦^╹^⟧╯○" or dt < 900 and "⟦°╹°⟧!" or "⟦•╹•⟧")
-    if dt >= 450 and dt < 900 then prop(spot, "○", 7, 1) end
-  elseif s.start and t >= s.start and t - s.start < 2100 then
+    pose(view, spot, dt < 900 and "⟦^╹^⟧╯○" or dt < 1800 and "⟦°╹°⟧!" or "⟦•╹•⟧")
+    if dt >= 900 and dt < 1800 then prop(spot, "○", 7, 1) end
+  elseif s.start and t >= s.start and t - s.start < (s.chase and 7 * CHASE_STEP_MS or SPRINT_MS) then
     celebrate(s, view, spot, t - s.start)
   elseif spot.name == "rest" and cursor(s, view, spot, t) then
     return
@@ -218,10 +225,16 @@ local function work(s, view, spot, t)
   if s.pile then
     local count = math.min(3, 1 + math.floor((t - s.pile) / 600))
     pose(view, spot, ({ "⟦•╸•⟧▤", "▤⟦•╸•⟧▤", "▤▤⟦• •⟧▤▤" })[count])
-  elseif call and highlights.family(spot.tool) == "Run" and t - call.at >= 10000 then
-    if call.fish == nil then call.fish = M.chance(3) end
-    local age = t - call.at - 10000
-    if not call.fish or age % 9000 >= 4500 then return end
+  elseif call and highlights.family(spot.tool) == "Run" and (call.fishing_from or spot.pose_at - call.at >= 10000) then
+    if not call.fishing_from then
+      if spot.loop_returning then call.greeting_pose = spot.pose_at end
+      if call.greeting_pose == spot.pose_at then return end
+      call.fishing_from, call.fish = spot.pose_at - call.at, M.chance(3)
+    end
+    if not call.fish then return end
+    local age = t - call.at - call.fishing_from
+    spot.width = CATCH_WIDTH
+    if age % 9000 >= 4680 then return end
     local catch = ({ ";", "}", "><>" })[math.floor(age / 9000) % 3 + 1]
     pose(view, spot, age % 9000 < 3300 and "⟦•╸•⟧╱─┐" or "⟦^╹^⟧╯" .. catch)
     if age % 9000 < 3300 then prop(spot, "│", 7, 1) end
@@ -234,11 +247,9 @@ function M.pose(memory, view, spot, t, sleep)
   if not spot or spot.clickable then return end
   if spot.name == "think" then
     if not s.pace then s.pace, s.slip = t, M.chance(4) end
-    local age = t - s.pace - 5000
-    if s.slip and age >= 0 and age < 1800 then
-      local step = math.floor(age / 300) + 1
+    if M.slipping(s, t) then
+      local step = math.floor((t - s.pace - SLIP_AFTER_MS) / SLIP_STEP_MS) + 1
       local text = ({ "⟦°╹°⟧!", "╭⟦>╻<⟧", "╱⟦°╻°⟧", "╲⟦°╻°⟧", "╭⟦>╻<⟧", "⟦^╹^⟧╯" })[step]
-      if step > 1 and step < 6 and spot.up == 1 and layout.free(view, spot.lnum, 6) then spot.up = 0 end
       spot.direct = true
       pose(view, spot, text)
     end

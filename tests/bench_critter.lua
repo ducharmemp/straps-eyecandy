@@ -5,7 +5,7 @@ c.lua([=[
   _G.spent = 0
   local critter, headers = require("straps_eyecandy.critter"), require("straps_eyecandy.headers")
   local depth = 0
-  for _, target in ipairs({ { critter, "frame" }, { headers, "frames" }, { headers, "frame" } }) do
+  for _, target in ipairs({ { critter, "frame" }, { headers, "frames" }, { headers, "frame" }, { require("straps_eyecandy.ticker").smooth, "step" } }) do
     local real = target[1][target[2]]
     target[1][target[2]] = function(...)
       if depth > 0 then return real(...) end
@@ -54,7 +54,7 @@ local function measure(ms, every)
 end
 local active = measure(ACTIVE_MS, 600)
 c.lua([[_G.busy = false require("straps_eyecandy.critter").SLEEP_MS = 100]])
-c.settle(2500)
+c.settle(6000)
 local asleep = measure(ASLEEP_MS)
 io.write(("active %.1f ms/s, asleep %.1f ms/s, %s\n"):format(active, asleep, vim.inspect(c.lua([[return vim.tbl_map(function(s) return s.name end, require("straps_eyecandy.critter").sprites())]]))))
 c.stop()

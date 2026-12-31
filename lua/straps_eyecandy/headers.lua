@@ -3,6 +3,7 @@ local config = require("straps_eyecandy.config")
 local effects = require("straps_eyecandy.effects")
 local session = require("straps_eyecandy.session")
 local ticker = require("straps_eyecandy.ticker")
+local tint = require("straps_eyecandy.tint")
 local M = {}
 local api = vim.api
 local WIDTH, WIDEST = 52, 80
@@ -73,7 +74,7 @@ local function build(buf, entry, available)
   local width = entry.draft and math.max(WIDTH, math.min(WIDEST, available)) or WIDTH
   local effect
   if entry.exchange then
-    effect = effects.of_header(buf, entry.exchange)
+    effect = effects.of_header(buf, entry.exchange, available >= WIDTH)
     if available < WIDTH then effect = { results = effect.results } end
   elseif entry.draft and available >= WIDTH then
     effect = effects.of_draft(buf, entry.live)
@@ -82,18 +83,27 @@ local function build(buf, entry, available)
   entry.smooth = entry.tugging and not effect.napping or effect ~= nil and effect.smooth == true
   if entry.tugging then return effects.tug(effect, width) end
   local role = entry.role
+  local fade = effect and effect.fade or 0
   local function shade(offset, count)
     local cells = {}
     for i = 0, count - 1 do
-      local step = math.min(highlights.STEPS, math.floor((offset + i) * highlights.STEPS / width) + 1)
-      if effect and effect.flashing then step = highlights.STEPS + 1 - step end
-      cells[i + 1] = { role.char, highlights.gradient(role.kind, step) }
+      local at = math.min(1, (offset + i) / (width - 1))
+      local color = highlights.fine_color(role.kind, at)
+      if fade == 0 then
+        cells[i + 1] = { role.char, highlights.fine(role.kind, at), color }
+      else
+        local turned = highlights.fine_color(role.kind, 1 - at)
+        local faded = color and turned and tint.toward(highlights.mix(color, turned, fade), 0.6 * fade)
+        cells[i + 1] = { role.char, faded and tint.group(faded) or highlights.fine(role.kind, 1 - at), faded or nil }
+      end
     end
     return cells
   end
   local label = "⟦ " .. entry.label .. (effect and effect.unbuckled and "  " or " ⟧")
   local out = shade(0, 4)
-  out[#out + 1] = { label, effect and effect.flashing and "StrapsEyecandyWorking" or highlights.gradient(role.kind, 1) }
+  local label_group, label_color = highlights.gradient(role.kind, 1), highlights.fine_color(role.kind, 0)
+  if fade > 0 then label_group = label_color and tint.group(highlights.mix(label_color, (highlights.normal()), fade)) or "StrapsEyecandyWorking" end
+  out[#out + 1] = { label, label_group }
   local used = 4 + vim.fn.strdisplaywidth(label)
   local suffix = entry.draft and " type your message here" .. (config.values.keys and " · F2 menu" or "") or entry.suffix
   if entry.exchange then suffix = suffix:gsub("^ %d+ calls?", ""):gsub("^ · ", " ") end
@@ -186,10 +196,10 @@ local function advance(buf, entries)
   end
 end
 
-local function draw(buf, entries, row, skipping)
+local function draw(buf, entries, row, skipping, available)
   local entry = entries[row]
   local built, chunks
-  if skipping then built, chunks = pcall(build, buf, entry, room(buf)) end
+  if skipping then built, chunks = pcall(build, buf, entry, available or room(buf)) end
   if built and vim.deep_equal(entry.drawn_chunks, chunks) then return entry.smooth == true end
   entry.built_chunks, entry.drawn_chunks = built and chunks or nil, nil
   if not entry.handle:redraw() then
@@ -203,6 +213,7 @@ local function redraw(buf, entries, every, spans, postponed)
   local more = false
   local skipping = not every and config.values.headers
   local now = effects.now()
+  local available = skipping and room(buf) or nil
   for row, entry in pairs(entries) do
     if every or entry.draft or entry.exchange.last then
       local since = now - (entry.built_at or -math.huge)
@@ -211,7 +222,7 @@ local function redraw(buf, entries, every, spans, postponed)
         more = more or entry.smooth == true
       else
         entry.built_at = now
-        more = draw(buf, entries, row, skipping) or more
+        more = draw(buf, entries, row, skipping, available) or more
       end
     end
   end
@@ -219,6 +230,7 @@ local function redraw(buf, entries, every, spans, postponed)
 end
 
 function M.frame(buf, every)
+  if tint.full() then return M.frames(true) end
   record_tab()
   local entries = current(buf)
   if not entries then return end
@@ -229,6 +241,7 @@ function M.frame(buf, every)
 end
 
 local function smooth_frames(only)
+  if tint.full() then M.frames(true) end
   record_tab()
   local more, postponed = false, {}
   for buf in pairs(records) do
@@ -261,6 +274,10 @@ local function watch_answers()
 end
 
 function M.frames(every)
+  if tint.full() then
+    tint.restart()
+    every = true
+  end
   record_tab()
   session.within_frame(function()
     for buf in pairs(records) do
@@ -323,6 +340,7 @@ local function watch()
     wake_if_moving()
   end)
   on("User", "StrapsStatusChanged", function() M.frames() end)
+  on("User", "StrapsEyecandyColors", later)
   ticker.smooth.subscribe("headers", smooth_frames)
   watch_answers()
   ticker.subscribe("headers", function()

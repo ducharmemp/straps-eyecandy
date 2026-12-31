@@ -2,8 +2,11 @@ local config = require("straps_eyecandy.config")
 local M = {}
 local api = vim.api
 local applied = {}
+local fine_names, fine_colors, fine_applied = {}, {}, {}
 
 M.STEPS = 8
+M.FINE = 80
+M.version = 0
 M.FILL_CONTRAST = 1.5
 
 local gradients = {
@@ -45,6 +48,14 @@ local tools = {
   Web = { "fetch_url" },
   Agent = { "spawn", "spawn_wait", "send_message", "watch_agent", "unwatch_agent", "agents" },
 }
+for kind in pairs(gradients) do
+  fine_names[kind], fine_colors[kind] = {}, {}
+  for index = 1, M.FINE do fine_names[kind][index] = "StrapsEyecandy" .. kind .. "Fine" .. index end
+end
+local STRANDS = {}
+for _, group in ipairs({ "ToolRead", "ToolEdit", "ToolAgent", "ToolRun", "ToolWeb", "ToolDelete", "You1", "Notice1" }) do
+  STRANDS[#STRANDS + 1] = "StrapsEyecandy" .. group
+end
 local family_of = {}
 for family, names in pairs(tools) do
   for _, name in ipairs(names) do family_of[name] = family end
@@ -67,12 +78,22 @@ function M.channels(value)
   return math.floor(value / 65536), math.floor(value / 256) % 256, value % 256
 end
 
-local function mix(from, to, t)
-  local r1, g1, b1 = M.channels(from)
-  local r2, g2, b2 = M.channels(to)
-  local function lerp(a, b) return math.floor(a + (b - a) * t + 0.5) end
-  return lerp(r1, r2) * 65536 + lerp(g1, g2) * 256 + lerp(b1, b2)
+function M.colorful()
+  return config.values.colors and vim.o.termguicolors
 end
+
+function M.color(group)
+  return color(group)
+end
+
+local floor = math.floor
+
+local function mix(from, to, t)
+  local r1, g1, b1 = floor(from / 65536), floor(from / 256) % 256, from % 256
+  local r2, g2, b2 = floor(to / 65536), floor(to / 256) % 256, to % 256
+  return floor(r1 + (r2 - r1) * t + 0.5) * 65536 + floor(g1 + (g2 - g1) * t + 0.5) * 256 + floor(b1 + (b2 - b1) * t + 0.5)
+end
+M.mix = mix
 
 local function luminance(value)
   local function linear(c)
@@ -124,10 +145,14 @@ local function vivid(hue)
   return widen(r) * 65536 + widen(g) * 256 + widen(b)
 end
 
-local function legible(hue)
+function M.normal()
   local normal = api.nvim_get_hl(0, { name = "Normal", link = false })
   local bg = normal.bg or vim.o.background == "light" and 0xffffff or 0x000000
-  local fg = normal.fg or readable(bg)
+  return normal.fg or readable(bg), bg
+end
+
+local function legible(hue, fg, bg)
+  if not bg then fg, bg = M.normal() end
   for step = 0, 10 do
     local tried = mix(hue, fg, step / 10)
     if M.contrast(tried, bg) >= 3 then return tried end
@@ -146,18 +171,55 @@ function M.gradient(kind, step)
   return "StrapsEyecandy" .. kind .. step
 end
 
-function M.strands()
-  if not config.values.colors then return { M.gradient("Cinch", 1) } end
-  local out, seen = {}, {}
-  for _, group in ipairs({ "ToolRead", "ToolEdit", "ToolAgent", "ToolRun", "ToolWeb", "ToolDelete", "You1", "Notice1" }) do
-    local name = "StrapsEyecandy" .. group
-    local hue = color(name) or "none"
-    if not seen[hue] then
-      seen[hue] = true
-      out[#out + 1] = name
+local function fine_index(at)
+  return math.floor(math.max(0, math.min(1, at)) * (M.FINE - 1) + 0.5) + 1
+end
+
+local function apply_fine(kind)
+  local fg, bg = M.normal()
+  local stops = {}
+  for step = 1, M.STEPS do
+    local stop = M.colorful() and api.nvim_get_hl(0, { name = M.gradient(kind, step), link = false }) or {}
+    if stop.fg then stops[#stops + 1] = { spec = stop, readable = M.contrast(stop.fg, bg) >= 3 } end
+  end
+  fine_colors[kind], fine_applied[kind] = {}, true
+  for index, name in ipairs(fine_names[kind]) do
+    local at = (index - 1) / (M.FINE - 1) * (M.STEPS - 1)
+    local low = math.min(M.STEPS - 1, math.floor(at) + 1)
+    if #stops == M.STEPS then
+      local from, to, part = stops[low], stops[low + 1], at - (low - 1)
+      local hue = mix(from.spec.fg, to.spec.fg, part)
+      if from.readable and to.readable then hue = legible(hue, fg, bg) end
+      set(name, vim.tbl_extend("force", part < 0.5 and from.spec or to.spec, { fg = hue }))
+      fine_colors[kind][index] = color(name)
+    else
+      set(name, { link = M.gradient(kind, math.min(M.STEPS, math.floor((index - 1) * M.STEPS / M.FINE) + 1)) })
     end
   end
-  return out
+end
+
+function M.fine(kind, at)
+  if not fine_applied[kind] then apply_fine(kind) end
+  return fine_names[kind][fine_index(at)]
+end
+
+function M.fine_color(kind, at)
+  if not fine_applied[kind] then apply_fine(kind) end
+  return fine_colors[kind][fine_index(at)]
+end
+
+function M.strands()
+  if not config.values.colors then return { M.gradient("Cinch", 1) }, {} end
+  local out, hues, seen = {}, {}, {}
+  for _, name in ipairs(STRANDS) do
+    local hue = color(name)
+    if not seen[hue or "none"] then
+      seen[hue or "none"] = true
+      out[#out + 1] = name
+      hues[#hues + 1] = hue
+    end
+  end
+  return out, hues
 end
 
 function M.family(name)
@@ -190,6 +252,7 @@ function M.apply()
         set(M.gradient(kind, step), { link = rich and source or pair[3] })
       end
     end
+    if fine_applied[kind] then apply_fine(kind) end
   end
   for family, source in pairs(families) do set("StrapsEyecandyTool" .. family, { link = source }) end
   for label, candidates in pairs(labels) do
@@ -225,6 +288,8 @@ function M.apply()
     end
   end
   if #lanes == 0 then lanes = { "StrapsEyecandyCinch1" } end
+  M.version = M.version + 1
+  api.nvim_exec_autocmds("User", { pattern = "StrapsEyecandyColors", modeline = false })
 end
 
 function M.lane(index)
@@ -241,6 +306,12 @@ function M.strap(kind, width, char, first)
     local last = chunks[#chunks]
     if last and last[2] == group then last[1] = last[1] .. char else chunks[#chunks + 1] = { char, group } end
   end
+  return chunks
+end
+
+function M.fine_strap(kind, width, char)
+  local chunks = {}
+  for cell = 0, width - 1 do chunks[cell + 1] = { char, M.fine(kind, cell / math.max(1, width - 1)) } end
   return chunks
 end
 

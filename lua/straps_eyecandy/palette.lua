@@ -1,55 +1,66 @@
 local highlights = require("straps_eyecandy.highlights")
-local M = {}
+local M = { STEP = 17 }
+local UNLIKE = 3 * 255 ^ 2 + 1
 local api = vim.api
 local floor, max, min = math.floor, math.max, math.min
 
-function M.pack(red, green, blue)
-  local function part(value) return max(0, min(15, floor(value / 17 + 0.5))) end
-  return part(red) * 256 + part(green) * 16 + part(blue)
+local function levels(step)
+  return floor(255 / step) + 1
 end
 
-function M.unpack(color)
-  return floor(color / 256) * 17, floor(color / 16) % 16 * 17, color % 16 * 17
+function M.pack(red, green, blue, step)
+  step = step or M.STEP
+  local count = levels(step)
+  local most = count - 1
+  red, green, blue = min(most, floor(red / step + 0.5)), min(most, floor(green / step + 0.5)), min(most, floor(blue / step + 0.5))
+  return (max(0, red) * count + max(0, green)) * count + max(0, blue)
+end
+
+function M.unpack(color, step)
+  step = step or M.STEP
+  local count = levels(step)
+  return floor(color / (count * count)) * step, floor(color / count) % count * step, color % count * step
 end
 
 function M.hex(red, green, blue)
   return ("#%02x%02x%02x"):format(floor(red), floor(green), floor(blue))
 end
 
-local function cube(color)
+local function cube(red, green, blue)
   local function level(value) return floor(value / 51 + 0.5) end
-  local red, green, blue = M.unpack(color)
   return 16 + 36 * level(red) + 6 * level(green) + level(blue)
 end
 
-local function far(a, b)
-  local r1, g1, b1 = M.unpack(a)
-  local r2, g2, b2 = M.unpack(b)
-  return (r1 - r2) ^ 2 + (g1 - g2) ^ 2 + (b1 - b2) ^ 2
-end
-
-function M.new(prefix, limit)
+function M.new(prefix, limit, step)
   local palette = { count = 0 }
   local groups, made = {}, {}
-  local function nearest(color)
+  local function far(a, b)
+    local r1, g1, b1 = M.unpack(a, step)
+    local r2, g2, b2 = M.unpack(b, step)
+    return (r1 - r2) ^ 2 + (g1 - g2) ^ 2 + (b1 - b2) ^ 2
+  end
+  local function nearest(color, back)
     local best, name
     for _, known in ipairs(made) do
       local distance = far(color, known.color)
+      if back and known.back then distance = distance + far(back, known.back) elseif back or known.back then distance = distance + UNLIKE end
       if not best or distance < best then best, name = distance, known.name end
     end
     return name
   end
-  function palette.group(color)
-    if groups[color] then return groups[color] end
-    local name
-    if palette.count >= limit then name = nearest(color) else
-      palette.count = palette.count + 1
-      name = prefix .. palette.count
-      api.nvim_set_hl(0, name, { fg = M.hex(M.unpack(color)), ctermfg = cube(color) })
-      made[#made + 1] = { color = color, name = name }
-    end
-    groups[color] = name
+  local function create(color, back)
+    palette.count = palette.count + 1
+    local name = prefix .. palette.count
+    local spec = { fg = M.hex(M.unpack(color, step)), ctermfg = cube(M.unpack(color, step)) }
+    if back then spec.bg, spec.ctermbg = M.hex(M.unpack(back, step)), cube(M.unpack(back, step)) end
+    api.nvim_set_hl(0, name, spec)
+    made[#made + 1] = { color = color, back = back, name = name }
     return name
+  end
+  function palette.group(color, back)
+    local key = back and color .. ":" .. back or color
+    if not groups[key] then groups[key] = palette.count >= limit and nearest(color, back) or create(color, back) end
+    return groups[key]
   end
   return palette
 end

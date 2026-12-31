@@ -1,8 +1,9 @@
 local highlights = require("straps_eyecandy.highlights")
 local config = require("straps_eyecandy.config")
 local session = require("straps_eyecandy.session")
+local tint = require("straps_eyecandy.tint")
 local M = { IDLE_MS = 30000, SAG_MS = 8000, FLASH_MS = 600, STRAIN_MS = 5000, STRAIN_FULL_MS = 30000, PULL_MS = 400,
-  WIN_MS = 2000, SNAP_MS = 500 }
+  WIN_MS = 2000, SNAP_MS = 1000 }
 local api = vim.api
 local picks, clocks, flashes, sags = {}, {}, {}, {}
 local idle = {}
@@ -131,17 +132,22 @@ function M.on_screen(buf)
   return false
 end
 
-local function slack_of(buf, exchange, live, base)
+local function slack_of(buf, exchange, live, base, wide)
   local slack = live and exchange.quiet and pick(buf, exchange.index .. "/thinking", { base or "slack", base and "slack" }) == "slack"
   if slacks[buf] and not slack then snaps[buf] = M.now() end
   slacks[buf] = slack or nil
   if snaps[buf] and (slack or M.now() - snaps[buf] >= M.SNAP_MS) then snaps[buf] = nil end
   if not slack and not snaps[buf] then return end
-  if M.on_screen(buf) then require("straps_eyecandy.ticker").smooth.wake() end
+  if wide and M.on_screen(buf) then require("straps_eyecandy.ticker").smooth.wake() end
   return slack and "slack" or "snap"
 end
 
-function M.of_header(buf, exchange)
+local function strands_of()
+  local strands, colors = highlights.strands()
+  return strands, #colors == #strands and highlights.colorful() and colors or nil
+end
+
+function M.of_header(buf, exchange, wide)
   if not M.enabled() then return { results = exchange.results } end
   local live = exchange.last and session.running(buf)
   local strain = live and strain_ms(buf, exchange) or 0
@@ -150,15 +156,20 @@ function M.of_header(buf, exchange)
   if strain >= M.STRAIN_MS then names[#names + 1] = "strain" end
   if #children > 0 then names[#names + 1] = "braid" end
   local name = pick(buf, exchange.index, names)
-  local springy = exchange.last and slack_of(buf, exchange, live, name) or nil
-  local flashing = exchange.last and not live and flashes[buf] ~= nil and M.now() - flashes[buf] < M.FLASH_MS
+  local springy = exchange.last and slack_of(buf, exchange, live, name, wide) or nil
+  local fade = 0
+  if exchange.last and not live and flashes[buf] then fade = math.max(0, math.min(1, 1 - (M.now() - flashes[buf]) / M.FLASH_MS)) ^ 2 end
+  local strands, strand_colors
+  if name == "braid" then strands, strand_colors = strands_of() end
+  local quick = name == "strain" or strand_colors ~= nil or highlights.colorful() and fade > 0
+  if wide and quick and M.on_screen(buf) then require("straps_eyecandy.ticker").smooth.wake() end
   return {
     name = springy or name,
-    smooth = springy ~= nil,
+    smooth = springy ~= nil or quick,
     snapped = snaps[buf] and M.now() - snaps[buf] or 0,
     unbuckled = live,
-    flashing = flashing,
-    results = exchange.results, children = children,
+    fade = fade,
+    results = exchange.results, children = children, strands = strands, strand_colors = strand_colors,
     heat = math.min(1, math.max(0, (strain - M.STRAIN_MS) / (M.STRAIN_FULL_MS - M.STRAIN_MS))),
   }
 end
@@ -238,14 +249,10 @@ function M.of_draft(buf, exchange)
     return tug
   end
   if exchange and not exchange.header and not asked then
-    local springy = slack_of(buf, exchange, exchange.last and session.running(buf), nil)
+    local springy = slack_of(buf, exchange, exchange.last and session.running(buf), nil, true)
     if springy then return { name = springy, smooth = true, snapped = snaps[buf] and M.now() - snaps[buf] or 0 } end
   end
   return { name = name, depth = sags[buf] and math.min(1, (M.now() - sags[buf]) / M.SAG_MS) or 0 }
-end
-
-local function frame_number()
-  return math.floor(M.now() / require("straps_eyecandy.ticker").INTERVAL)
 end
 
 local draw = {}
@@ -297,36 +304,52 @@ local function draw_results(cells, results, plain, room)
   end
 end
 
+local function noise(i, at)
+  return math.sin(i * 12.9898 + at * 78.233) * 43758.5453 % 1
+end
+
 function draw.strain(cells, effect)
-  local at = frame_number()
-  local group = highlights.gradient("Heat", 1 + math.floor(effect.heat * (highlights.STEPS - 1) + 0.5))
+  local frames = M.now() / require("straps_eyecandy.ticker").INTERVAL
+  local at, part = math.floor(frames), frames % 1
+  local blend = part * part * (3 - 2 * part)
+  local limit = 0.15 + 0.35 * effect.heat
+  local group, hot = highlights.fine("Heat", effect.heat), highlights.fine_color("Heat", effect.heat)
   for i = 2, #cells do
-    cells[i][2] = group
-    local noise = math.sin(i * 12.9898 + at * 78.233) * 43758.5453 % 1
-    if noise < 0.15 + 0.35 * effect.heat then cells[i][1] = "≈" end
+    local value = noise(i, at)
+    value = value + (noise(i, at + 1) - value) * blend
+    if value < limit then cells[i][1] = "≈" end
+    cells[i][2] = tint.shaded(group, hot, 0.8 * math.max(0, 1 - math.abs(value - limit) / 0.12))
   end
 end
 
 function draw.braid(cells, effect)
-  local strands, weave = highlights.strands(), { "═", "╳", "═", "─" }
-  local shift = math.floor(frame_number() / 2)
+  local strands, colors, weave = effect.strands, effect.strand_colors, { "═", "╳", "═", "─" }
+  local turns = M.now() / (2 * require("straps_eyecandy.ticker").INTERVAL)
+  local shift, part = math.floor(turns), turns % 1
+  local function strand(at) return math.floor(at / #weave) % #effect.children % #strands + 1 end
   for i = 2, #cells do
     local at = i + shift
-    local strand = (math.floor(at / #weave) % #effect.children) % #strands + 1
-    cells[i] = { weave[at % #weave + 1], strands[strand] }
+    local cell, from = cells[i], strand(at)
+    cell[1], cell[2] = weave[at % #weave + 1], strands[from]
+    if colors then
+      local color = highlights.mix(colors[from], colors[strand(at + 1)], part)
+      cell[2] = tint.group(tint.toward(color, 0.6 * math.cos(2 * math.pi * (i + turns) / #weave)))
+    end
   end
 end
 
 function draw.sag(cells, effect)
-  local levels = { "━", "▂", "▁" }
+  local levels = { "━", "▃", "▂", "▁" }
   for i, cell in ipairs(cells) do
     local middle = 1 - math.abs(2 * i - #cells - 1) / math.max(1, #cells)
-    cell[1] = levels[1 + math.floor(middle * effect.depth * 2 + 0.5)]
+    cell[1] = levels[1 + math.floor(middle * effect.depth * (#levels - 1) + 0.5)]
+    cell[2] = tint.shaded(cell[2], cell[3], -0.6 * middle * effect.depth)
   end
 end
 
 local function lift(cell, height, least)
   cell[1] = height > least and "▔" or height < -least and "▁" or cell[1]
+  cell[2] = tint.shaded(cell[2], cell[3], height)
 end
 
 function draw.slack(cells)
@@ -338,17 +361,20 @@ function draw.slack(cells)
 end
 
 function draw.snap(cells, effect)
-  local strength = math.exp(-effect.snapped / 180) * math.cos(effect.snapped * math.pi * 2 / 160)
+  local strength = math.exp(-effect.snapped / 360) * math.cos(effect.snapped * math.pi * 2 / 320)
   for i, cell in ipairs(cells) do
     lift(cell, strength * math.sin(math.pi * (i - 1) / math.max(1, #cells - 1)), 0.25)
   end
 end
 
 function M.draw(cells, effect, room)
+  local marked = effect and effect.results and #effect.results > 0
   local plain = {}
-  for i, cell in ipairs(cells) do plain[i] = { cell[1], cell[2] } end
+  if marked then
+    for i, cell in ipairs(cells) do plain[i] = { cell[1], cell[2] } end
+  end
   if effect and draw[effect.name] then draw[effect.name](cells, effect) end
-  if effect and effect.results and #effect.results > 0 then
+  if marked then
     draw_results(cells, effect.results, plain, math.min(#cells, room or #cells) - 1)
   end
   return cells
@@ -360,9 +386,9 @@ function M.tug(effect, width)
   local room = width - vim.fn.strdisplaywidth(you .. cinch .. knot)
   local left = math.floor(room * effect.position + 0.5)
   local out = { { you, highlights.gradient("You", 1) } }
-  vim.list_extend(out, highlights.strap("You", left, "━"))
+  vim.list_extend(out, highlights.fine_strap("You", left, "━"))
   out[#out + 1] = { knot, "StrapsEyecandyMarkText" }
-  vim.list_extend(out, highlights.strap("Cinch", room - left, "═"))
+  vim.list_extend(out, highlights.fine_strap("Cinch", room - left, "═"))
   out[#out + 1] = { cinch, highlights.gradient("Cinch", highlights.STEPS) }
   return out
 end

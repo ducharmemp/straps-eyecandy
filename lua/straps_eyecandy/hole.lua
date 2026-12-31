@@ -3,11 +3,12 @@ local highlights = require("straps_eyecandy.highlights")
 local overlay = require("straps_eyecandy.overlay")
 local palettes = require("straps_eyecandy.palette")
 local session = require("straps_eyecandy.session")
-local M = { DURATION_MS = 2500, GROUPS = 600, SMALLEST = 4 }
+local M = { DURATION_MS = 2500, GROUPS = 600, RING_LEVELS = 32, RING_STEP = 4, SMALLEST = 4 }
 local api, fn = vim.api, vim.fn
 local OPEN, FALL, SPREAD, SHUT, SNAP = 250, 700, 600, 1450, 250
 local RING = { 255, 160, 70 }
-local wrapped, missing, palette = false, {}, nil
+local INSIDE = -1
+local wrapped, missing, palette, ring = false, {}, nil, nil
 
 local function area(win)
   if not api.nvim_win_is_valid(win) then return {} end
@@ -96,19 +97,45 @@ end
 local function draw_ring(cells, t, cx, cy, width, height)
   local size = math.min(9, height * 0.7) * math.min(1, t / OPEN) * math.max(0, math.min(1, (SHUT + SNAP - t) / SNAP))
   if size <= 0.5 then return end
-  for y = math.max(1, math.floor(cy - size)), math.min(height, math.ceil(cy + size)) do
+  local function level(x, y)
+    local dx, dy = x - cx, (y - cy) * 2
+    local beyond = math.sqrt(dx * dx + dy * dy) - size
+    if beyond < 0 then return INSIDE end
+    if beyond >= 3.5 then return end
+    local glow = 0.6 + 0.4 * math.sin(math.atan2(dy, dx) * 2 - t * 0.009)
+    local found = math.floor((1 - beyond / 3.5) ^ 1.3 * glow * (M.RING_LEVELS - 1) + 0.5)
+    return found > 0 and found or nil
+  end
+  local function lit(found) return found ~= nil and found ~= INSIDE end
+  local function whole(found)
+    return { found * 3 >= M.RING_LEVELS * 2 and "█" or found * 3 >= M.RING_LEVELS and "▓" or "░", ring.group(ring.colors[found]) }
+  end
+  local reach = (size + 3.5) / 2 + 0.25
+  for y = math.max(1, math.floor(cy - reach)), math.min(height, math.ceil(cy + reach)) do
     for x = math.max(1, math.floor(cx - size - 4)), math.min(width, math.ceil(cx + size + 4)) do
-      local dx, dy = x - cx, (y - cy) * 2
-      local distance = math.sqrt(dx * dx + dy * dy)
-      if distance < size then
-        cells[y][x] = nil
-      elseif distance < size + 3.5 then
-        local glow = 0.6 + 0.4 * math.sin(math.atan2(dy, dx) * 2 - t * 0.009)
-        cells[y][x] = { distance < size + 1.4 and "█" or distance < size + 2.5 and "▓" or "░",
-          palette.group(palettes.pack(RING[1] * glow, RING[2] * glow, RING[3] * glow)) }
-      end
+      local top, bottom = level(x, y - 0.25), level(x, y + 0.25)
+      if lit(top) and lit(bottom) and not ring.paired then cells[y][x] = whole(math.floor((top + bottom) / 2 + 0.5))
+      elseif lit(top) and lit(bottom) then cells[y][x] = { "▀", ring.group(ring.colors[top], ring.colors[bottom]) }
+      elseif lit(top) then cells[y][x] = { "▀", ring.group(ring.colors[top]) }
+      elseif lit(bottom) then cells[y][x] = { "▄", ring.group(ring.colors[bottom]) }
+      elseif top == INSIDE and bottom == INSIDE then cells[y][x] = nil end
     end
   end
+end
+
+local function new_ring()
+  local made = palettes.new("StrapsEyecandyHoleRing", M.RING_LEVELS * (M.RING_LEVELS + 1), M.RING_STEP)
+  local bg = vim.o.termguicolors and api.nvim_get_hl(0, { name = "Normal", link = false }).bg or nil
+  local from = { highlights.channels(bg or 0) }
+  made.paired, made.colors = bg ~= nil, {}
+  for found = 1, M.RING_LEVELS - 1 do
+    local part = found / (M.RING_LEVELS - 1)
+    if not bg then part = 0.3 + 0.7 * part end
+    local mixed = {}
+    for channel = 1, 3 do mixed[channel] = from[channel] + (RING[channel] - from[channel]) * part end
+    made.colors[found] = palettes.pack(mixed[1], mixed[2], mixed[3], M.RING_STEP)
+  end
+  return made
 end
 
 local function draw_strap(cells, label, t, cy, width)
@@ -118,8 +145,8 @@ local function draw_strap(cells, label, t, cy, width)
   local reach = math.floor(math.min(width, 80) * (1 - (1 - math.min(1, since / SNAP)) ^ 3) / 2)
   local middle, row = math.floor(width / 2), math.max(1, math.floor(cy))
   for i = -reach, reach - 1 do
-    local step = math.floor((i + reach) * highlights.STEPS / math.max(1, 2 * reach)) + 1
-    if middle + i >= 1 and middle + i <= width then cells[row][middle + i] = { "═", highlights.gradient("Cinch", step) } end
+    local at = (i + reach) / math.max(1, 2 * reach - 1)
+    if middle + i >= 1 and middle + i <= width then cells[row][middle + i] = { "═", highlights.fine("Cinch", at) } end
   end
   if since < SNAP or #text > width then return end
   local left = middle - math.floor(api.nvim_strwidth(text) / 2)
@@ -142,7 +169,7 @@ local function play(buf, seen, first)
     local bodies = place.last - place.row + 1 >= M.SMALLEST and copy(place) or {}
     if #bodies > 0 then ready[#ready + 1] = { place = place, bodies = bodies } end
   end
-  if overlay.count("hole") == 0 then palette = palettes.new("StrapsEyecandyHole", M.GROUPS) end
+  if overlay.count("hole") == 0 then palette, ring = palettes.new("StrapsEyecandyHole", M.GROUPS), new_ring() end
   for _, one in ipairs(ready) do
     local place, bodies = one.place, one.bodies
     local width, height = place.width, place.last - place.row + 1

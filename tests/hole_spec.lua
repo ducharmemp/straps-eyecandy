@@ -46,7 +46,7 @@ describe("compaction black hole", function()
       assert.are.same({ n = 3, third = "third", shown = 1 }, out)
       assert(c.see("old words here"))
       c.lua([[_G.clock = 800]])
-      assert(c.see("█"))
+      assert(c.see("▀"))
       c.lua([[_G.clock = 2200]])
       assert(c.see("lines packed away"))
       c.lua([[_G.clock = 2600]])
@@ -427,6 +427,79 @@ describe("compaction black hole", function()
     assert.are.same({ "1 line packed away", "20 lines packed away", "context compacted" }, c.lua([[local label = require("straps_eyecandy.hole").label
       return { label(1), label(20), label(-3) }]]))
   end)
+
+  it("draws the ring with two colors in a cell and the strap with one step a cell", function()
+    start()
+    rewrap("rollover_store", "commit")
+    c.lua([[_G.run() _G.clock = 800]])
+    assert(c.see("▀"))
+    local function groups(prefix)
+      return c.lua([=[
+        local prefix = ...
+        local out = { both = 0, upper = 0, lower = 0, names = 0, unlit = 0, between = 0 }
+        local seen = {}
+        local palettes, hole = require("straps_eyecandy.palette"), require("straps_eyecandy.hole")
+        local red, green, blue = require("straps_eyecandy.highlights").channels(vim.api.nvim_get_hl(0, { name = "Normal" }).bg)
+        red, green, blue = palettes.unpack(palettes.pack(red, green, blue, hole.RING_STEP), hole.RING_STEP)
+        local ground = red * 65536 + green * 256 + blue
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          if vim.w[win].straps_eyecandy_overlay then
+            local buf = vim.api.nvim_win_get_buf(win)
+            for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+              local name = mark[4].hl_group
+              if vim.startswith(name, prefix) then
+                seen[name] = true
+                local text = vim.api.nvim_buf_get_text(buf, mark[2], mark[3], mark[2], mark[4].end_col, {})[1]
+                local hl = vim.api.nvim_get_hl(0, { name = name })
+                if hl.fg == ground or hl.bg == ground then out.unlit = out.unlit + 1 end
+                if hl.fg and hl.fg % 256 % 17 ~= 0 then out.between = out.between + 1 end
+                if vim.api.nvim_get_hl(0, { name = name }).bg then out.both = out.both + 1
+                elseif text:find("▀", 1, true) then out.upper = out.upper + 1
+                elseif text:find("▄", 1, true) then out.lower = out.lower + 1 end
+              end
+            end
+          end
+        end
+        out.names = vim.tbl_count(seen)
+        return out]=], prefix)
+    end
+    local ring = groups("StrapsEyecandyHoleRing")
+    local most = c.lua([[local hole = require("straps_eyecandy.hole") return hole.RING_LEVELS * (hole.RING_LEVELS + 1)]])
+    assert(ring.both > 0 and ring.upper > 0 and ring.lower > 0 and ring.names > 8 and ring.names <= most, vim.inspect(ring))
+    assert.are.equal(0, ring.unlit)
+    assert(ring.names > 8 * 9 and ring.between > 0, vim.inspect(ring))
+    assert.is_nil(c.find("█"))
+    c.lua([[_G.clock = 2200]])
+    assert(c.see("lines packed away"))
+    assert(groups("StrapsEyecandyCinchFine").names > 40)
+  end)
+
+  for name, without in pairs({ ["Normal has no background"] = [[vim.api.nvim_set_hl(0, "Normal", { fg = 0xffffff })]], ["'termguicolors' is off"] = [[vim.o.termguicolors = false]] }) do
+    it("draws the ring with one color in a cell when " .. name, function()
+      start()
+      c.lua(without)
+      rewrap("rollover_store", "commit")
+      c.lua([[_G.run() _G.clock = 800]])
+      assert(c.see("█"))
+      local out = c.lua([=[
+        local out = { backgrounds = 0, groups = 0, dark = 0 }
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          if vim.w[win].straps_eyecandy_overlay then
+            for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), -1, 0, -1, { details = true })) do
+              local hl = vim.api.nvim_get_hl(0, { name = mark[4].hl_group })
+              if vim.startswith(mark[4].hl_group, "StrapsEyecandyHoleRing") then
+                out.groups = out.groups + 1
+                if hl.bg or hl.ctermbg then out.backgrounds = out.backgrounds + 1 end
+                if hl.fg < 0x400000 then out.dark = out.dark + 1 end
+              end
+            end
+          end
+        end
+        return out]=])
+      assert(out.groups > 8 and out.backgrounds == 0 and out.dark == 0, vim.inspect(out))
+      assert(c.find("▀") and c.find("▄"), table.concat(c.screen(), "\n"))
+    end)
+  end
 
   it("creates at most 600 colors, and reuses the nearest one after that", function()
     start()

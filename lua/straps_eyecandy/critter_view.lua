@@ -2,11 +2,12 @@ local headers = require("straps_eyecandy.headers")
 local M = { MAX_AGE_MS = 500, ASLEEP_AGE_MS = 5000, PACING = 8 }
 local api, fn = vim.api, vim.fn
 local cached = {}
+local progress_seen = {}
 local progress_ns, critter_ns = api.nvim_create_namespace("straps_progress"), api.nvim_create_namespace("straps_eyecandy_critter")
 local strapped = { user = true, assistant = true, system = true }
 
 function M.forget()
-  cached = {}
+  cached, progress_seen = {}, {}
 end
 
 local function text_end(view, win, lnum, first_row, markers)
@@ -63,8 +64,19 @@ local function block_virtual_text(view)
   end
 end
 
+local function progress_mark(buf)
+  local tick, from = api.nvim_buf_get_changedtick(buf), 0
+  if progress_seen.buf == buf and progress_seen.tick == tick then
+    local blocks = require("straps.state").list_blocks(buf)
+    from = math.min(progress_seen.row or math.huge, blocks[#blocks] and blocks[#blocks].marker_lnum - 1 or 0)
+  end
+  local mark = api.nvim_buf_get_extmarks(buf, progress_ns, { from, 0 }, -1, { details = true, limit = 1 })[1]
+  progress_seen = { buf = buf, tick = tick, row = mark and mark[2] }
+  return mark
+end
+
 local function progress_key(buf)
-  local mark = api.nvim_buf_get_extmarks(buf, progress_ns, 0, -1, { details = true, limit = 1 })[1]
+  local mark = progress_mark(buf)
   return mark and mark[2] .. ":" .. chunks_width(mark[4].virt_text or {}) or ""
 end
 
@@ -113,6 +125,10 @@ end
 
 function M.row(view, spot)
   return view.rows[spot.lnum] and view.rows[spot.lnum] - (spot.up or 0)
+end
+
+function M.arrived(actor, spot)
+  return not actor.path and not actor.spark and actor.x == spot.x
 end
 
 function M.free(view, lnum, width, up)
