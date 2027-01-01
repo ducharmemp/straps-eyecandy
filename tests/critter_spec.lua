@@ -1310,3 +1310,165 @@ describe("side effects", function()
     assert(c.lua([[return _G.frames or 0]]) > before)
   end)
 end)
+
+describe("Cinch and the live tool rows", function()
+  for _, case in ipairs({ { 54, true }, { 54, false }, { 70, false } }) do
+    for _, reaction in ipairs({ "shock", "shrug", "sew" }) do
+      it(("shows %s beside the progress row at %d columns, statusline %s"):format(reaction, case[1], tostring(case[2])), function()
+        start({ case[1], 30 }, { statusline = case[2] })
+        c.lua([[_G.busy = true _G.say("user", "question") _G.say("assistant", ("a short line\n"):rep(60))
+          _G.report = function(ev) require("straps.registry").try_call("hook.on_progress", ev, { bufnr = _G.s }) end
+          _G.report({ type = "thinking", turn = 1, max = 50 })
+          vim.cmd("normal! G")]])
+        c.settle(200)
+        settle()
+        c.lua([[_G.use("a", "bash") _G.done("a", true) _G.report({ type = "thinking", turn = 2, max = 50 })]])
+        c.settle(100)
+        if reaction == "shrug" then c.lua([[require("straps_eyecandy.effects").on_denied(_G.s, "bash")]]) end
+        if reaction == "sew" then
+          step(200, 2)
+          c.lua([[_G.use("b", "bash") _G.done("b") _G.report({ type = "thinking", turn = 3, max = 50 })]])
+          c.settle(100)
+        end
+        step(200, 2)
+        local cinch = assert(main(), "no Cinch\n" .. table.concat(c.screen(), "\n"))
+        assert.are.equal(reaction, cinch.name)
+        assert.are.same({}, covered())
+        assert.are.equal(row_of("<CR> steer") - 1, cinch.row)
+      end)
+    end
+  end
+
+  local function run(tools, read, confirm)
+    c.lua([[
+      local tools, read, confirm = ...
+      local registry = require("straps.registry")
+      _G.waiting = {}
+      registry.define({ name = "tool.look", kind = "tool", doc = "x", capability = "read", read = read,
+        source = [=[return function(input, ctx)
+        ctx.await(function(resolve) _G.waiting[input.path] = resolve end)
+        return "seen"
+      end]=] }, { scope = "global" })
+      registry.define({ name = "hook.confirm", kind = "hook", doc = "x", source = confirm }, { scope = "global" })
+      local content = {}
+      for i, path in ipairs(tools) do
+        content[i] = { type = "tool_use", id = "call" .. i, name = "look", input = { path = path } }
+      end
+      registry.define({ name = "fn.provider", kind = "fn", doc = "x", source = [=[return function()
+        if _G.asked then return { stop_reason = "end_turn", content = {} } end
+        _G.asked = true
+        return { stop_reason = "tool_use", content = _G.content }
+      end]=] }, { scope = "global" })
+      _G.content = content
+      _G.say("user", "go")
+      _G.critter.now = function() return vim.uv.hrtime() / 1e6 end
+      require("straps.loop").start(_G.s)]], tools, read, confirm)
+  end
+  local LONG = "src/long/target/src/more/dirs/aa.lua"
+
+  local function watch_overlap(text)
+    c.lua([[
+      _G.over, _G.met = 0, false
+      local text = ...
+      _G.worked = false
+      vim.uv.new_timer():start(30, 30, vim.schedule_wrap(function()
+        for _, block in ipairs(_G.state.list_blocks(_G.s)) do
+          if block.kind == "tool_use" and vim.fn.foldclosed(block.marker_lnum) ~= -1 then
+            local summary = vim.fn.foldtextresult(block.marker_lnum)
+            _G.met = _G.met or summary:find(text, 1, true) ~= nil
+            local row = vim.fn.screenpos(0, block.marker_lnum, 1).row
+            for _, sprite in ipairs(_G.critter.sprites()) do
+              _G.worked = _G.worked or sprite.row == row
+              if sprite.row == row and sprite.col <= vim.api.nvim_strwidth(summary) then _G.over = _G.over + 1 end
+            end
+          end
+        end
+      end))]], text)
+  end
+  local function assert_clear()
+    local met, worked, over = unpack(c.lua([[return { _G.met, _G.worked, _G.over }]]))
+    assert.is_true(met)
+    assert.is_true(worked)
+    assert(over <= 4, over .. " samples with Cinch over the row")
+  end
+
+  for name, case in pairs({
+    ["the time"] = { text = "· 2s", confirm = "return function() return true end" },
+    ["the permission state"] = { text = "· permission", confirm = "return function(_, _, ctx) ctx.await(function() end) return true end" },
+  }) do
+    it("moves before " .. name .. " widens the row under Cinch", function()
+      start({ 54, 24 })
+      run({ LONG, LONG }, false, case.confirm)
+      watch_overlap(case.text)
+      c.settle(3200)
+      assert_clear()
+    end)
+  end
+
+  for _, delay in ipairs({ 550, 600 }) do
+    it("moves before the time appears between two ticks of a timer that began " .. delay .. " ms earlier", function()
+      start({ 54, 24 })
+      run({ LONG, LONG }, true, ([[return function(_, _, ctx)
+        if not _G.checked then
+          _G.checked = true
+          ctx.await(function(resolve) vim.defer_fn(resolve, %d) end)
+        end
+        return true
+      end]]):format(delay))
+      watch_overlap("· 2s")
+      c.settle(3600)
+      assert_clear()
+    end)
+  end
+
+  it("works beside calls of a straps without call states, and with calls that have no id", function()
+    start({ 100, 30 })
+    c.lua([[
+      _G.failed = {}
+      local frame = _G.critter.frame
+      _G.critter.frame = function(...)
+        local ok, err = pcall(frame, ...)
+        if not ok then _G.failed[#_G.failed + 1] = err end
+      end
+      _G.busy = true
+      _G.say("user", "go")
+      _G.use("a", "bash")]])
+    c.settle(150)
+    c.lua([[require("straps.loop").calls = function() return { { name = "look", state = "running", since = 0 } }, 0 end]])
+    settle()
+    assert.are.equal("work", assert(main()).name)
+    c.lua([[require("straps.loop").calls, require("straps.ui").call_repaints = nil, nil]])
+    settle()
+    assert.are.equal("work", assert(main()).name)
+    assert.are.same({}, c.lua([[return _G.failed]]))
+  end)
+
+  it("leaves a parallel call that has finished", function()
+    start({ 100, 30 })
+    run({ "one", "two" }, true, "return function() return true end")
+    c.settle(600)
+    c.lua([[_G.waiting.one()]])
+    c.settle(1500)
+    local two = row_of("two")
+    assert(row_of("look · ok"))
+    local worked = false
+    for _ = 1, 12 do
+      c.settle(300)
+      local cinch = assert(main())
+      worked = worked or cinch.name == "work"
+      assert(cinch.name ~= "work" or cinch.row == two, cinch.row .. " " .. two)
+    end
+    assert.is_true(worked)
+  end)
+
+  for _, width in ipairs({ 80, 120 }) do
+    it("shows the finished count in the status line at " .. width .. " columns", function()
+      start({ width, 30 })
+      run({ "one", "two" }, true, "return function() return true end")
+      c.settle(300)
+      c.lua([[_G.waiting.one()]])
+      assert(c.see("1/2 calls finished"), table.concat(c.screen(), "\n"))
+      assert.truthy(table.concat(c.screen(), "\n"):find("1/2 calls finished %d+s"))
+    end)
+  end
+end)

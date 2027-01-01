@@ -1,10 +1,11 @@
 local M = {}
-local names = { anthropic = "Anthropic", openai = "OpenAI", llamacpp = "llama.cpp" }
+local names = { anthropic = "Anthropic", openai = "OpenAI", llamacpp = "llama.cpp", claudecode = "Claude Code" }
 local details = {
   missing = "needed to chat",
   broken = "not working · :checkhealth straps",
   ready = "%s · ready",
   no_key_needed = "%s · no key needed",
+  cli = "%s · sign in outside Straps",
 }
 local read_by = {
   anthropic = { "anthropic_messages" },
@@ -19,8 +20,9 @@ end
 local function built_in(provider)
   local registry = require("straps.registry")
   local slot = require("straps.provider").provider_slot(provider)
-  if not (registry.is_default(slot.key_fn) and registry.is_default("fn.provider_" .. provider)
-    and registry.is_default("fn.api_key_store")) then return false end
+  if not registry.is_default("fn.provider_" .. provider) then return false end
+  if slot.cli then return true end
+  if not (registry.is_default(slot.key_fn) and registry.is_default("fn.api_key_store")) then return false end
   for _, name in ipairs(read_by[provider]) do
     if not registry.is_default("fn." .. name) then return false end
   end
@@ -43,6 +45,7 @@ end
 local function state_of(provider)
   local providers = require("straps.provider")
   local slot = providers.provider_slot(provider)
+  if slot.cli then return "cli" end
   local base = providers.base_url(provider, config())
   if not base then return "broken" end
   if not slot.key_required then return "no_key_needed" end
@@ -57,8 +60,8 @@ function M.status()
   if not (registry.is_default("fn.provider") and registry.is_default("fn.provider_pref")) then return { state = "unknown" } end
   local provider, _, unreadable = providers.resolve_provider(nil, config())
   if unreadable then return { state = "broken" } end
-  if not registry.get("fn.provider_" .. provider)
-    or not registry.get(providers.provider_slot(provider).key_fn) then return { state = "broken" } end
+  local slot = providers.provider_slot(provider)
+  if not registry.get("fn.provider_" .. provider) or (not slot.cli and not registry.get(slot.key_fn)) then return { state = "broken" } end
   if not built_in(provider) then return { state = "unknown" } end
   return { provider = provider, state = state_of(provider) }
 end

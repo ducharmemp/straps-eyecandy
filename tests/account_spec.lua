@@ -48,6 +48,13 @@ describe("the sign-in row", function()
     assert(row("start here"))
     assert(current():find("^n   Start a new chat"), current())
   end)
+  it("leaves login to Claude Code without reading the key store", function()
+    home(nil, [[require("straps").config.provider = "claudecode"
+      require("straps.registry").define({ name = "fn.api_key_store", kind = "fn",
+        source = "return function() _G.key_calls = true end" })]])
+    assert(row("Claude Code · sign in outside Straps") > row("Take the tour"))
+    assert.is_nil(c.lua([[return _G.key_calls]]))
+  end)
   it("says that llama.cpp needs no key", function()
     home(nil, [[require("straps").config.provider = "llamacpp"]])
     assert(row("llama.cpp · no key needed") > row("Take the tour"))

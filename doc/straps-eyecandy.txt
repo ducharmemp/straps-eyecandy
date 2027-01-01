@@ -290,9 +290,11 @@ added. To type in old messages, choose "Edit an old message" in the menu.
 
                                                 *straps_eyecandy.statusline()*
 The statusline shows seconds in the current phase. Each serial tool starts
-at zero after its permission check. A `parallel batch` includes permission
-checks in its time. With older Straps versions that lack `phase_seconds`,
-the statusline shows seconds since the run began.
+at zero after its permission check. A parallel batch shows
+`permission: <name>` during a check, then how many calls have finished, as in
+`2/3 calls finished`, and includes permission checks in its time. Older Straps
+versions show `parallel batch` instead. With older Straps versions that lack
+`phase_seconds`, the statusline shows seconds since the run began.
 
 Custom statusline ~
 The extension leaves a custom statusline alone. Add its buttons with: >vim

@@ -75,8 +75,7 @@ local function progress_mark(buf)
   return mark
 end
 
-local function progress_key(buf)
-  local mark = progress_mark(buf)
+local function progress_key(mark)
   return mark and mark[2] .. ":" .. chunks_width(mark[4].virt_text or {}) or ""
 end
 
@@ -103,11 +102,16 @@ local function block_floats(view)
   end
 end
 
+local function call_repaints(buf)
+  local read = require("straps.ui").call_repaints
+  return read and read(buf) or 0
+end
+
 function M.read(win, buf, now, asleep)
-  local top = api.nvim_win_call(win, fn.winsaveview)
+  local top, progress = api.nvim_win_call(win, fn.winsaveview), progress_mark(buf)
   local key = table.concat({ win, buf, api.nvim_buf_get_changedtick(buf), top.topline, top.leftcol,
     fn.screenpos(win, api.nvim_buf_line_count(buf), 1).row, api.nvim_win_get_width(win), api.nvim_win_get_height(win),
-    #api.nvim_tabpage_list_wins(0), fn.getwininfo(win)[1].textoff, fn.line("w$", win), progress_key(buf) }, ":")
+    #api.nvim_tabpage_list_wins(0), fn.getwininfo(win)[1].textoff, fn.line("w$", win), progress_key(progress), call_repaints(buf) }, ":")
   if cached.key == key and now - cached.at < (asleep and M.ASLEEP_AGE_MS or M.MAX_AGE_MS) then return cached.view end
   local state = require("straps.state")
   local info = fn.getwininfo(win)[1]
@@ -119,6 +123,7 @@ function M.read(win, buf, now, asleep)
   local first = info.winrow + info.winbar
   for row = first, first + info.height - 1 do view.ends[row] = view.ends[row] or view.right end
   block_floats(view)
+  if progress and progress[4].virt_lines_above then view.below_progress = progress[2] + 1 end
   cached = { key = key, at = now, view = view }
   return view
 end
@@ -140,8 +145,9 @@ end
 
 function M.above(view, lnum, width, reach)
   local limit = view.left + reach - width
-  local from, to = M.free(view, lnum, width, 1)
-  if from and from <= limit then return from, math.min(to, limit), 1 end
+  local up = view.below_progress == lnum and 2 or 1
+  local from, to = M.free(view, lnum, width, up)
+  if from and from <= limit then return from, math.min(to, limit), up end
   from, to = M.free(view, lnum, width)
   if from then return from, math.min(to, from + M.PACING), 0 end
 end

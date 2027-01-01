@@ -210,8 +210,16 @@ local function visit(memory, calls, t)
   return chosen
 end
 
+local function still_open(buf, calls)
+  local loop, ended = require("straps.loop"), {}
+  for _, call in ipairs(loop.calls and loop.calls(buf) or {}) do
+    if call.id then ended[call.id] = loop.call_ended(call) end
+  end
+  return vim.tbl_filter(function(call) return not ended[call.id] end, calls)
+end
+
 local function work(view, calls, memory, t)
-  calls = calls_with_room(view, calls)
+  calls = calls_with_room(view, still_open(view.buf, calls))
   if #calls == 0 then return end
   local call = visit(memory, calls, t)
   local texts, width, from = call.texts, call.width, call.from
