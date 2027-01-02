@@ -45,7 +45,8 @@ nothing to what Straps sends to your session's provider; it sends nothing
 itself and costs nothing on its own. |straps-privacy| lists what Straps sends.
 The home screen and the tour's last card call Straps' key functions to see
 whether a credential exists. That check sends nothing and shows no key.
-"Sign in" runs Straps' own login, or its model list request for llama.cpp.
+"Sign in" opens the model picker for Claude Code and llama.cpp. Other
+providers use Straps' login.
 While the garden of `:StrapsEgg goose` is open, Straps' `context` tool names
 its window, `straps://garden`, as it names any other window.
 
@@ -777,13 +778,15 @@ credential:
     Anthropic · ready           a stored login or key, or a key from the
                                 environment. Neovim does not check it with the
                                 provider.
+    Claude Code · sign in outside Straps
+                                Straps does not check the CLI login.
     llama.cpp · no key needed   the server is not checked.
     nothing                     you replaced a Straps function that sends
                                 requests, reads credentials or stores the
                                 provider choice, so the extension cannot tell.
 
 Choose the row, then pick a ChatGPT subscription, an Anthropic API key, an
-OpenAI API key or a llama.cpp server from the list. With
+OpenAI API key, Claude Code or a llama.cpp server from the list. With
 `layers.openai = false` in Straps' `setup()`, the list has no ChatGPT or
 OpenAI entry. For the Codex login, run `:StrapsLogin openai codex`.
 
@@ -797,6 +800,9 @@ changes nothing.
 Straps keeps one OpenAI credential. A ChatGPT login deletes a stored OpenAI
 API key, and a new OpenAI API key signs you out of ChatGPT and Codex.
 
+For Claude Code, sign in through `claude` outside Straps. Choose Claude Code
+and pick a model to switch providers. Cancel to keep the current provider.
+See |straps-claudecode| for prerequisites and model aliases.
 llama.cpp is optional; the other choices do not use it. To use it, start
 `llama-server` (|straps-llamacpp|), choose the llama.cpp entry and pick a
 model. The provider changes after the pick. If the server does not answer and

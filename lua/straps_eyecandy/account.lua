@@ -96,6 +96,13 @@ local function log_in(...)
   require("straps.ui").login(args, { on_stored = use_after(args[1]) })
 end
 
+local function pick_model(provider)
+  local activate = use_after(provider)
+  require("straps.ui").pick_model({ provider = provider, on_picked = function()
+    activate()
+    require("straps_eyecandy.home").refresh()
+  end })
+end
 local function choices()
   local providers = require("straps.provider")
   local out = {}
@@ -107,14 +114,10 @@ local function choices()
   if openai then
     out[#out + 1] = { text = "OpenAI API key", run = function() log_in("openai", "key") end }
   end
+  out[#out + 1] = { text = "Claude Code", run = function() pick_model("claudecode") end }
   local base = providers.base_url("llamacpp", config())
-  out[#out + 1] = { text = "llama.cpp server you run" .. (base and " at " .. providers.redact_url(base) or ""), run = function()
-    local use_llamacpp = use_after("llamacpp")
-    require("straps.ui").pick_model({ provider = "llamacpp", on_picked = function()
-      use_llamacpp()
-      require("straps_eyecandy.home").refresh()
-    end })
-  end }
+  out[#out + 1] = { text = "llama.cpp server you run" .. (base and " at " .. providers.redact_url(base) or ""),
+    run = function() pick_model("llamacpp") end }
   return out
 end
 
